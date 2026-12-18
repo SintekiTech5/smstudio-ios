@@ -117,12 +117,19 @@ xcodebuild -create-xcframework \
 
 for library in libssl.a libcrypto.a; do
   framework_name="${library%.a}.xcframework"
-  xcodebuild -create-xcframework \
-    -library "$BUILD_ROOT/openssl-install/device-arm64/lib/$library" \
-    -headers "$BUILD_ROOT/openssl-install/device-arm64/include" \
-    -library "$BUILD_ROOT/simulator-universal/$library" \
-    -headers "$BUILD_ROOT/openssl-install/simulator-arm64/include" \
-    -output "$VENDOR_DIR/$framework_name"
+  if [[ "$library" == "libssl.a" ]]; then
+    xcodebuild -create-xcframework \
+      -library "$BUILD_ROOT/openssl-install/device-arm64/lib/$library" \
+      -headers "$BUILD_ROOT/openssl-install/device-arm64/include" \
+      -library "$BUILD_ROOT/simulator-universal/$library" \
+      -headers "$BUILD_ROOT/openssl-install/simulator-arm64/include" \
+      -output "$VENDOR_DIR/$framework_name"
+  else
+    xcodebuild -create-xcframework \
+      -library "$BUILD_ROOT/openssl-install/device-arm64/lib/$library" \
+      -library "$BUILD_ROOT/simulator-universal/$library" \
+      -output "$VENDOR_DIR/$framework_name"
+  fi
 done
 
 echo "Built encrypted libsrt and OpenSSL XCFrameworks for iOS device and simulator."
