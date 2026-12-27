@@ -1,0 +1,3 @@
+[submodule "smweb"]
+	path = smweb
+	url = https://github.com/SintekiTech5/smstudioweb.git
