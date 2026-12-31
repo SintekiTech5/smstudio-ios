@@ -347,47 +347,47 @@ final class GraphicsTemplateManager: ObservableObject {
         GraphicsTemplate(
             id: "builtin:ticker",
             title: "Scrolling ticker",
-            behavior: "ticker",
             elements: [
                 GraphicsElement(type: "panel", x: 0, y: 0.88, width: 1, height: 0.12,
                                 colorHex: 0xff101827),
                 GraphicsElement(type: "text", x: 0.03, y: 0.89, width: 0.94, height: 0.09,
                                 text: "SM Studio · Live updates", colorHex: 0xffffffff)
-            ]
+            ],
+            behavior: "ticker"
         ),
         GraphicsTemplate(
             id: "builtin:countdown",
             title: "Countdown",
-            behavior: "countdown",
-            behaviorValue: "300",
             elements: [
                 GraphicsElement(type: "text", x: 0.2, y: 0.38, width: 0.6, height: 0.24,
                                 text: "{countdown}", textSize: 144,
                                 animateIn: "zoom-in", animateOut: "zoom-out")
-            ]
+            ],
+            behavior: "countdown",
+            behaviorValue: "300"
         ),
         GraphicsTemplate(
             id: "builtin:credits",
             title: "Scrolling credits",
-            behavior: "credits",
-            behaviorValue: "44",
             elements: [
                 GraphicsElement(type: "text", x: 0.12, y: 0.12, width: 0.76, height: 0.76,
                                 text: "PROGRAMME CREDITS\n\nPresented by\nSM Studio",
                                 textSize: 46, animateIn: "fade", animateOut: "dissolve")
-            ]
+            ],
+            behavior: "credits",
+            behaviorValue: "44"
         ),
         GraphicsTemplate(
             id: "builtin:sponsor-rotation",
             title: "Sponsor rotation",
-            behavior: "sponsor-rotation",
-            behaviorValue: "5|SPONSOR A|SPONSOR B|SPONSOR C",
             elements: [
                 GraphicsElement(type: "panel", x: 0.68, y: 0.76, width: 0.28, height: 0.16,
                                 colorHex: 0xff101827),
                 GraphicsElement(type: "text", x: 0.70, y: 0.80, width: 0.24, height: 0.08,
                                 text: "SPONSOR A", colorHex: 0xffffffff)
-            ]
+            ],
+            behavior: "sponsor-rotation",
+            behaviorValue: "5|SPONSOR A|SPONSOR B|SPONSOR C"
         )
     ]
 

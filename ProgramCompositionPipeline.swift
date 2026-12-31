@@ -153,7 +153,8 @@ final class ProgramCompositionPipeline: ObservableObject {
     @Published var programTransitionEnabled = false
     @Published var programTransitionType = 0
     @Published var programTransitionDurationMs = 600
-    @Published private(set) var customLayoutFrames: [CGRect] = Self.defaultCustomLayoutFrames
+    @Published private(set) var customLayoutFrames: [CGRect] =
+        ProgramCompositionPipeline.defaultCustomLayoutFrames
     @Published var customLayoutInputIndex = 0
     @Published private(set) var instantReplayActive = false
     @Published private(set) var replayStatus: String?
