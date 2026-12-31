@@ -5,7 +5,11 @@
     <key>NSCameraUsageDescription</key>
     <string>The camera captures and streams 1080p video to the local multicamera receiver.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>The app discovers and connects to the multicamera SRT receiver on your local network.</string>
+    <string>The app advertises the Master Hub and discovers and connects to compatible camera nodes on your local network.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>The app captures production audio for the Master audio program. If you enable live AI audio analysis and start the AI assistant, short chunks of the mixed program audio are sent to the selected AI provider.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>The app recognizes spoken Bible references for production overlays and optional AI assistance.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_multicam-srt._tcp</string>

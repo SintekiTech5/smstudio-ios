@@ -7,3 +7,9 @@ android/local.properties
 *.keystore
 *.jks
 /ios/Vendor/
+
+# Operator-installed local Whisper model files.
+/smstudio-desktop/models/
+/android/models/
+/android/app/src/main/assets/models/
+android/**/*.ggml.bin

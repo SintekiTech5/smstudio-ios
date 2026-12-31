@@ -1,4 +1,8 @@
 import SwiftUI
+import AVKit
+import UIKit
+import UniformTypeIdentifiers
+import LinkPresentation
 
 @main
 struct MultiCameraProductionApp: App {
@@ -45,28 +49,2866 @@ private struct ProductionLauncherView: View {
     }
 }
 
-private struct IOSHubRoleView: View {
+private struct AudioChannelEffectsControls: View {
+    let channel: MasterAudioChannel
+    @ObservedObject var productionAudio: MasterProductionAudio
+
     var body: some View {
-        VStack(spacing: 16) {
-            Image("AppLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 144, height: 144)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .accessibilityLabel("Multi-Camera Live Production logo")
-            Text("Master Production Hub")
-                .font(.title2.bold())
-            Text("The live switcher, SRT listener, OpenGL compositor, and dual RTMP publisher run on the Android Hub. Use this iPhone as a Remote Camera Node and connect it to the Hub over local Wi-Fi.")
-                .multilineTextAlignment(.center)
-                .foregroundColor(.secondary)
-            NavigationLink(destination: RemoteCameraNodeView()) {
-                Text("Use this iPhone as a Camera Node")
-                    .frame(maxWidth: .infinity)
+        DisclosureGroup("Channel EQ and effects") {
+            DisclosureGroup("Tone and graphic EQ") {
+                VStack(alignment: .leading) {
+                    effectSlider("Bass", keyPath: \.bassGainDb, range: -18...18)
+                    effectSlider("Mid", keyPath: \.midGainDb, range: -18...18)
+                    effectSlider("Treble", keyPath: \.trebleGainDb, range: -18...18)
+                    ForEach(0..<10, id: \.self) { band in
+                        VStack(alignment: .leading) {
+                            Text(Self.graphicBandLabels[band])
+                            Slider(
+                                value: graphicGainBinding(band),
+                                in: -12...12
+                            )
+                        }
+                    }
+                }
             }
-            .buttonStyle(.borderedProminent)
+            DisclosureGroup("Parametric EQ (up to 4 bands)") {
+                ForEach(0..<4, id: \.self) { band in
+                    VStack(alignment: .leading) {
+                        Text(String(
+                            format: "Band %d | %.0f Hz | %.1f dB | Q %.1f",
+                            band + 1,
+                            parametricBandValue(band, keyPath: \.frequencyHz),
+                            parametricBandValue(band, keyPath: \.gainDb),
+                            parametricBandValue(band, keyPath: \.q)
+                        ))
+                        effectSlider(
+                            "Frequency",
+                            value: parametricBandBinding(band, keyPath: \.frequencyHz),
+                            range: 20...20_000
+                        )
+                        effectSlider(
+                            "Gain",
+                            value: parametricBandBinding(band, keyPath: \.gainDb),
+                            range: -18...18
+                        )
+                        effectSlider(
+                            "Q",
+                            value: parametricBandBinding(band, keyPath: \.q),
+                            range: 0.1...10
+                        )
+                    }
+                }
+            }
+            DisclosureGroup("Dynamics") {
+                Toggle("Noise gate", isOn: boolBinding(\.noiseGateEnabled))
+                effectSlider("Gate threshold (dB)", keyPath: \.gateThresholdDb, range: -96...0)
+                effectSlider("Gate floor (dB)", keyPath: \.gateFloorDb, range: -96...0)
+                effectSlider("Gate attack (ms)", keyPath: \.gateAttackMs, range: 0.1...500)
+                effectSlider("Gate release (ms)", keyPath: \.gateReleaseMs, range: 1...2_000)
+                Toggle("Compressor", isOn: boolBinding(\.compressorEnabled))
+                effectSlider(
+                    "Compressor threshold (dB)",
+                    keyPath: \.compressorThresholdDb,
+                    range: -60...0
+                )
+                effectSlider("Compressor ratio", keyPath: \.compressorRatio, range: 1...20)
+                effectSlider("Compressor attack (ms)", keyPath: \.compressorAttackMs, range: 0.1...500)
+                effectSlider("Compressor release (ms)", keyPath: \.compressorReleaseMs, range: 1...2_000)
+            }
         }
-        .padding(24)
+    }
+
+    private static let graphicBandLabels = [
+        "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz",
+        "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"
+    ]
+
+    private func boolBinding(
+        _ keyPath: WritableKeyPath<AudioChannelEffects, Bool>
+    ) -> Binding<Bool> {
+        Binding(
+            get: { channel.effects[keyPath: keyPath] },
+            set: { value in
+                productionAudio.updateChannelEffects(id: channel.id) {
+                    $0[keyPath: keyPath] = value
+                }
+            }
+        )
+    }
+
+    private func effectSlider(
+        _ title: String,
+        keyPath: WritableKeyPath<AudioChannelEffects, Float>,
+        range: ClosedRange<Double>
+    ) -> some View {
+        effectSlider(title, value: channelBinding(keyPath), range: range)
+    }
+
+    private func effectSlider(
+        _ title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(title): \(value.wrappedValue, specifier: "%.1f")")
+                .font(.caption)
+            Slider(value: value, in: range)
+        }
+    }
+
+    private func channelBinding(
+        _ keyPath: WritableKeyPath<AudioChannelEffects, Float>
+    ) -> Binding<Double> {
+        Binding(
+            get: { Double(channel.effects[keyPath: keyPath]) },
+            set: { value in
+                productionAudio.updateChannelEffects(id: channel.id) {
+                    $0[keyPath: keyPath] = Float(value)
+                }
+            }
+        )
+    }
+
+    private func graphicGainBinding(_ index: Int) -> Binding<Double> {
+        Binding(
+            get: { Double(channel.effects.graphicEqGainsDb[index]) },
+            set: { value in
+                productionAudio.updateChannelEffects(id: channel.id) {
+                    $0.graphicEqGainsDb[index] = Float(value)
+                }
+            }
+        )
+    }
+
+    private func parametricBandValue(
+        _ index: Int,
+        keyPath: WritableKeyPath<AudioParametricEqBand, Float>
+    ) -> Float {
+        guard channel.effects.parametricBands.indices.contains(index) else {
+            return AudioParametricEqBand()[keyPath: keyPath]
+        }
+        return channel.effects.parametricBands[index][keyPath: keyPath]
+    }
+
+    private func parametricBandBinding(
+        _ index: Int,
+        keyPath: WritableKeyPath<AudioParametricEqBand, Float>
+    ) -> Binding<Double> {
+        Binding(
+            get: { Double(parametricBandValue(index, keyPath: keyPath)) },
+            set: { value in
+                productionAudio.updateChannelEffects(id: channel.id) { effects in
+                    while effects.parametricBands.count <= index {
+                        effects.parametricBands.append(AudioParametricEqBand())
+                    }
+                    effects.parametricBands[index][keyPath: keyPath] = Float(value)
+                }
+            }
+        )
+    }
+}
+
+private struct IOSHubRoleView: View {
+    private static let eqBandLabels = [
+        "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz",
+        "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"
+    ]
+    @StateObject private var hub = MasterProductionHub()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var playbackItem: MasterMediaItem?
+    @State private var mediaItemToRename: MasterMediaItem?
+    @ObservedObject private var cameraManager: RemoteCameraSourceManager
+    @ObservedObject private var localCamera: LocalCameraCapture
+    @ObservedObject private var compositionPipeline: ProgramCompositionPipeline
+    @ObservedObject private var productionAudio: MasterProductionAudio
+    @ObservedObject private var mediaCaptureManager: MasterMediaCaptureManager
+    @ObservedObject private var mediaCatalogManager: MediaCatalogManager
+    @ObservedObject private var publishingManager: ProgramPublishingManager
+    @ObservedObject private var graphicsManager: GraphicsTemplateManager
+    @ObservedObject private var cameraAutopilot: CameraAutopilotManager
+    @State private var bibleReference = ""
+    @State private var bibleResult: BibleReference?
+    @State private var bibleError: String?
+    @State private var lowerThirdText = ""
+    @State private var showingTemplateImporter = false
+    @State private var showingTemplateRestoreImporter = false
+    @State private var showingGraphicsImageImporter = false
+    @State private var showingProgramLayoutEditor = false
+    @State private var editingGraphicsTemplate: GraphicsTemplate?
+    @State private var showFavoriteTemplatesOnly = false
+    @State private var destinationName = ""
+    @State private var destinationServerURL = ""
+    @State private var destinationStreamKey = ""
+    @State private var showingMusicImporter = false
+    @State private var showingWhisperImporter = false
+    @ObservedObject private var accountManager: StudioAccountManager
+    @ObservedObject private var productionAI: ProductionAIManager
+    @ObservedObject private var spokenBible: SpokenBibleManager
+    @ObservedObject private var photographyManager: PhotographyManager
+    @ObservedObject private var backgroundMusic: BackgroundMusicManager
+    @ObservedObject private var localWhisper: LocalWhisperManager
+    @ObservedObject private var cameraPresetManager: CameraPresetManager
+    @ObservedObject private var productionSettings: ProductionSettingsManager
+    @State private var cameraPresetName = ""
+    @State private var loginEmail = ""
+    @State private var loginPassword = ""
+    @State private var feedbackMessage = ""
+    @State private var lastAIDirectiveKey = ""
+    @State private var lastAIDirectiveUptime: TimeInterval = 0
+
+    private var outputConfigurationLocked: Bool {
+        [.starting, .connecting, .publishing, .reconnecting].contains(publishingManager.status)
+            || mediaCaptureManager.isRecording
+            || mediaCaptureManager.isClipRecording
+            || mediaCaptureManager.recordingStatus == .initializing
+            || mediaCaptureManager.clipStatus == .initializing
+    }
+
+    init() {
+        let hub = MasterProductionHub()
+        _hub = StateObject(wrappedValue: hub)
+        _cameraManager = ObservedObject(wrappedValue: hub.cameraManager)
+        _localCamera = ObservedObject(wrappedValue: hub.localCamera)
+        _compositionPipeline = ObservedObject(wrappedValue: hub.compositionPipeline)
+        _productionAudio = ObservedObject(wrappedValue: hub.productionAudio)
+        _mediaCaptureManager = ObservedObject(wrappedValue: hub.mediaCaptureManager)
+        _mediaCatalogManager = ObservedObject(
+            wrappedValue: hub.mediaCaptureManager.catalogManager
+        )
+        _publishingManager = ObservedObject(wrappedValue: hub.programPublishing)
+        _graphicsManager = ObservedObject(wrappedValue: hub.graphicsManager)
+        _cameraAutopilot = ObservedObject(wrappedValue: hub.cameraAutopilot)
+        _accountManager = ObservedObject(wrappedValue: hub.accountManager)
+        _productionAI = ObservedObject(wrappedValue: hub.productionAI)
+        _spokenBible = ObservedObject(wrappedValue: hub.spokenBible)
+        _photographyManager = ObservedObject(wrappedValue: hub.photographyManager)
+        _backgroundMusic = ObservedObject(wrappedValue: hub.backgroundMusic)
+        _localWhisper = ObservedObject(wrappedValue: hub.localWhisper)
+        _cameraPresetManager = ObservedObject(wrappedValue: hub.cameraPresetManager)
+        _productionSettings = ObservedObject(wrappedValue: hub.productionSettings)
+    }
+
+    private func showBibleReference(_ result: BibleReference) {
+        bibleReference = result.canonicalReference
+        bibleResult = result
+        bibleError = nil
+        graphicsManager.activate(
+            GraphicsTemplate(
+                id: "bible:\(UUID().uuidString)",
+                title: result.canonicalReference,
+                elements: [
+                    GraphicsElement(
+                        type: "panel",
+                        x: 0.10,
+                        y: 0.74,
+                        width: 0.80,
+                        height: 0.20,
+                        text: "",
+                        colorHex: 0xe6000000
+                    ),
+                    GraphicsElement(
+                        type: "text",
+                        x: 0.13,
+                        y: 0.77,
+                        width: 0.74,
+                        height: 0.14,
+                        text: "\(result.canonicalReference)\n\(result.text)",
+                        colorHex: 0xffffffff
+                    )
+                ]
+            )
+        )
+    }
+
+    private func removeBibleOverlays() {
+        graphicsManager.activeTemplates
+            .filter { $0.id.hasPrefix("bible:") }
+            .forEach { graphicsManager.deactivate($0) }
+        bibleReference = ""
+        bibleResult = nil
+        bibleError = nil
+    }
+
+    private func applyProductionAIDirective(_ directive: ProductionAIDirective) {
+        guard hub.isProductionActive else { return }
+        let action = directive.action.uppercased()
+        guard action != "NONE" else { return }
+        let actionKey = [
+            action,
+            String(directive.reference.prefix(256)),
+            directive.points.prefix(8).map { String($0.prefix(180)) }.joined(separator: "|")
+        ].joined(separator: ":")
+        let now = ProcessInfo.processInfo.systemUptime
+        guard actionKey != lastAIDirectiveKey || now - lastAIDirectiveUptime >= 3 else { return }
+        lastAIDirectiveKey = actionKey
+        lastAIDirectiveUptime = now
+        switch action {
+        case "DISPLAY_BIBLE":
+            guard productionAI.allowsBibleActions else { return }
+            do {
+                let spokenReference = directive.reference.isEmpty
+                    ? directive.transcript
+                    : directive.reference
+                showBibleReference(try hub.bibleRepository.lookupSpokenReference(spokenReference))
+            } catch {
+                bibleError = error.localizedDescription
+            }
+        case "CLEAR_BIBLE":
+            guard productionAI.allowsClearActions else { return }
+            removeBibleOverlays()
+        case "CLEAR_SCREEN":
+            guard productionAI.allowsClearActions else { return }
+            graphicsManager.clear()
+            bibleReference = ""
+            bibleResult = nil
+            bibleError = nil
+        case "SHOW_POINTS":
+            guard productionAI.allowsSermonPoints else { return }
+            let points = directive.points
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .prefix(8)
+                .map { String($0.prefix(180)) }
+            guard !points.isEmpty else { return }
+            graphicsManager.activeTemplates
+                .filter { $0.id == "ai:sermon-points" }
+                .forEach { graphicsManager.deactivate($0) }
+            let elements = [GraphicsElement(
+                type: "panel",
+                x: 0.08,
+                y: 0.18,
+                width: 0.84,
+                height: 0.66,
+                text: "",
+                colorHex: 0xe6101723
+            ), GraphicsElement(
+                type: "text",
+                x: 0.13,
+                y: 0.22,
+                width: 0.74,
+                height: 0.08,
+                text: "SERMON POINTS",
+                colorHex: 0xffffd166
+            )] + points.enumerated().map { index, point in
+                GraphicsElement(
+                    type: "text",
+                    x: 0.13,
+                    y: 0.33 + Double(index) * 0.065,
+                    width: 0.74,
+                    height: 0.06,
+                    text: "\(index + 1). \(point)",
+                    colorHex: 0xffffffff
+                )
+            }
+            graphicsManager.activate(
+                GraphicsTemplate(id: "ai:sermon-points",
+                                 title: "AI sermon points",
+                                 elements: elements)
+            )
+        case "AUTOCAM_ON":
+            guard productionAI.allowsAutocam else { return }
+            cameraAutopilot.setMode(.interval)
+        case "AUTOCAM_OFF":
+            guard productionAI.allowsAutocam else { return }
+            cameraAutopilot.setMode(.off)
+        default:
+            break
+        }
+    }
+
+    private func handleSpokenBibleTranscript(_ transcript: String) {
+        DispatchQueue.main.async {
+            do {
+                self.showBibleReference(
+                    try self.hub.bibleRepository.lookupSpokenReference(transcript)
+                )
+            } catch {
+                self.bibleError = error.localizedDescription
+            }
+            self.productionAI.processTranscript(transcript)
+        }
+    }
+
+    private func applyProductionSettings() {
+        let preferences = productionSettings.preferences
+        compositionPipeline.setOutputConfiguration(
+            width: preferences.resolutionWidth,
+            height: preferences.resolutionHeight,
+            frameRate: preferences.frameRate
+        )
+        publishingManager.setVideoConfiguration(
+            width: preferences.resolutionWidth,
+            height: preferences.resolutionHeight,
+            frameRate: preferences.frameRate
+        )
+        mediaCaptureManager.setVideoConfiguration(
+            width: preferences.resolutionWidth,
+            height: preferences.resolutionHeight,
+            frameRate: preferences.frameRate
+        )
+        productionAudio.setMonitorAudioEnabled(preferences.monitorAudioEnabled)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Image("AppLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 112, height: 112)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .accessibilityLabel("SM Studio logo")
+
+                Text("Master Production Hub")
+                    .font(.title2.bold())
+
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 12, height: 12)
+                        .accessibilityHidden(true)
+                    Text(hub.status.title)
+                        .font(.headline)
+                    Spacer()
+                }
+                .padding()
+                .background(Color(.secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Hub status: \(hub.status.title)")
+
+                GroupBox("Camera pairing") {
+                    VStack(spacing: 8) {
+                        Text(hub.pairingCode ?? "------")
+                            .font(.system(.largeTitle, design: .monospaced).bold())
+                            .tracking(5)
+                            .accessibilityLabel(
+                                hub.pairingCode.map { "Pairing code \($0)" }
+                                    ?? "No active pairing code"
+                            )
+                        Text(hub.pairingCode == nil
+                             ? "Start the Hub to create a temporary pairing code."
+                             : "Enter this six-digit code on a compatible Remote Camera Node.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                }
+
+                GroupBox("Connections") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(hub.connectedNodeCount == 0
+                             ? "No camera nodes connected."
+                             : "\(hub.connectedNodeCount) camera node\(hub.connectedNodeCount == 1 ? "" : "s") connected.")
+                            .font(.body)
+                        Text("Remote video preview and basic program-source selection.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        Text("Desktop SRT: \(hub.desktopOutput.status.title)")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                GroupBox("Production audio") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(productionAudio.status.title)
+                            Spacer()
+                            Text(productionAudio.selectedInputName)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                        .font(.caption)
+                        if let error = productionAudio.errorMessage {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        }
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("Program peak")
+                                Text(String(format: "%.2f", productionAudio.programMeter.peak))
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                            VStack(alignment: .leading) {
+                                Text("Program RMS")
+                                Text(String(format: "%.3f", productionAudio.programMeter.rms))
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                            Text("\(productionAudio.sharedProgramOutput.encodedPacketCount) AAC packets")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .font(.caption)
+                        HStack {
+                            Text("Master")
+                            Slider(
+                                value: $productionAudio.masterVolume,
+                                in: 0...2
+                            )
+                            Toggle("Mute", isOn: $productionAudio.masterMuted)
+                        }
+                        Toggle("Limiter", isOn: $productionAudio.limiterEnabled)
+                        Toggle("Noise suppression", isOn: $productionAudio.noiseReductionEnabled)
+                        Picker(
+                            "Suppression backend",
+                            selection: $productionAudio.noiseSuppressionMode
+                        ) {
+                            ForEach(AudioNoiseSuppressionMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(!productionAudio.noiseReductionEnabled)
+                        Text(productionAudio.noiseSuppressionStatus.message)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        Toggle("Noise gate", isOn: $productionAudio.noiseGateEnabled)
+                        Toggle("Compressor", isOn: $productionAudio.compressorEnabled)
+                        Toggle("Duck during audio interruptions", isOn: $productionAudio.masterDuckingEnabled)
+                        if productionAudio.availableInputs.isEmpty {
+                            Text("No external audio inputs detected.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Picker("Audio input", selection: Binding(
+                                get: { productionAudio.selectedInputUID ?? "" },
+                                set: { uid in
+                                    if uid.isEmpty {
+                                        productionAudio.preferAutomaticInput()
+                                    } else {
+                                        productionAudio.selectInput(uid: uid)
+                                    }
+                                }
+                            )) {
+                                Text("Automatic").tag("")
+                                ForEach(productionAudio.availableInputs, id: \.uid) { input in
+                                    Text(input.portName).tag(input.uid)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                        Text("Active: \(productionAudio.selectedInputName) | \(productionAudio.selectedInputFormat)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Picker(
+                            "Preferred input rate",
+                            selection: $productionAudio.preferredInputSampleRate
+                        ) {
+                            ForEach(AudioInputSampleRatePreference.allCases) { preference in
+                                Text(preference.title).tag(preference)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Text("The active route may negotiate a different format; verify the reported active rate for USB devices.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        Toggle("Route output to speaker", isOn: Binding(
+                            get: { productionAudio.speakerOutputOverride },
+                            set: { productionAudio.setSpeakerOutputOverride($0) }
+                        ))
+                        Text("Output: \(productionAudio.activeOutputName)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if !productionAudio.remotePacketDrops.isEmpty {
+                            Text("Remote audio dropped packets:")
+                                .font(.caption)
+                            ForEach(Array(productionAudio.remotePacketDrops.keys), id: \.self) { id in
+                                Text("\(id.uuidString.prefix(8)): \(productionAudio.remotePacketDrops[id] ?? 0)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        if productionAudio.localProcessingDrops > 0 {
+                            Text("Local audio blocks skipped to protect the capture queue: \(productionAudio.localProcessingDrops)")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        HStack {
+                            TextField("EQ preset", text: $productionAudio.eqPresetName)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Save EQ") {
+                                productionAudio.saveEQPreset(name: productionAudio.eqPresetName)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        if !productionAudio.eqPresetNames.isEmpty {
+                            Picker("EQ preset", selection: $productionAudio.eqPresetName) {
+                                ForEach(productionAudio.eqPresetNames, id: \.self) { name in
+                                    Text(name).tag(name)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .onChange(of: productionAudio.eqPresetName) { name in
+                                if name != "Flat" {
+                                    productionAudio.loadEQPreset(name: name)
+                                } else {
+                                    productionAudio.eqGainsDb = Array(repeating: 0, count: 10)
+                                }
+                            }
+                        }
+                        DisclosureGroup("10-band EQ") {
+                            ForEach(productionAudio.eqGainsDb.indices, id: \.self) { index in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Text(Self.eqBandLabels[index])
+                                        Spacer()
+                                        Text(String(format: "%.1f dB", productionAudio.eqGainsDb[index]))
+                                            .monospacedDigit()
+                                    }
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(productionAudio.eqGainsDb[index]) },
+                                            set: { productionAudio.eqGainsDb[index] = Float($0) }
+                                        ),
+                                        in: -12...12
+                                    )
+                                }
+                            }
+                        }
+                        ForEach(productionAudio.channels) { channel in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(channel.isConnected ? channel.name : "\(channel.name) (offline)")
+                                    Spacer()
+                                    Toggle("Mute", isOn:
+                                        Binding(
+                                            get: { channel.muted },
+                                            set: { productionAudio.updateChannel(id: channel.id, muted: $0) }
+                                        )
+                                    )
+                                    Toggle("Solo", isOn:
+                                        Binding(
+                                            get: { channel.solo },
+                                            set: { productionAudio.updateChannel(id: channel.id, solo: $0) }
+                                        )
+                                    )
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(channel.volume) },
+                                        set: { productionAudio.updateChannel(id: channel.id, volume: Float($0)) }
+                                    ),
+                                    in: 0...2
+                                )
+                                AudioChannelEffectsControls(
+                                    channel: channel,
+                                    productionAudio: productionAudio
+                                )
+                            }
+                        }
+                        HStack {
+                            Button(productionAudio.status.isActive ? "Stop audio" : "Start audio") {
+                                if productionAudio.status.isActive {
+                                    productionAudio.stop()
+                                } else {
+                                    productionAudio.start()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(productionAudio.status == .requestingPermission)
+                        }
+                    }
+                }
+
+                GroupBox("Program publishing") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(publishingManager.statusText)
+                                .font(.headline)
+                            Spacer()
+                            Text(publishingManager.status == .publishing
+                                 ? formattedElapsed(publishingManager.elapsedSeconds)
+                                 : "")
+                                .monospacedDigit()
+                        }
+                        Picker("Bitrate profile", selection: $publishingManager.bitrateProfile) {
+                            ForEach(PublishingBitrateProfile.allCases) { profile in
+                                Text(profile.title).tag(profile)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Text(String(
+                            format: "Active bitrate: %.1f Mbps · %@",
+                            Double(publishingManager.currentVideoBitrate) / 1_000_000,
+                            publishingManager.networkInterfaceText
+                        ))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text(publishingManager.thermalStatusText)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if publishingManager.status == .publishing
+                            || publishingManager.status == .reconnecting
+                            || publishingManager.status == .starting {
+                            HStack {
+                                Text("FPS")
+                                Text("\(publishingManager.currentFPS)")
+                                Spacer()
+                                Text("Bytes")
+                                Text(ByteCountFormatter.string(
+                                    fromByteCount: Int64(publishingManager.sentBytes),
+                                    countStyle: .binary
+                                ))
+                            }
+                            .font(.caption)
+                        }
+                        if let error = publishingManager.errorMessage {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        }
+
+                        if publishingManager.destinations.isEmpty {
+                            Text("No RTMP destinations configured.")
+                                .foregroundColor(.secondary)
+                                .font(.caption)
+                        } else {
+                            Picker("Destination", selection: $publishingManager.selectedDestinationID) {
+                                ForEach(publishingManager.destinations) { destination in
+                                    Text(destination.name).tag(Optional(destination.id))
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        }
+
+                        TextField("Destination name", text: $destinationName)
+                            .textContentType(.name)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("RTMP or RTMPS server URL", text: $destinationServerURL)
+                            .keyboardType(.URL)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                            .textFieldStyle(.roundedBorder)
+                        SecureField("Stream key", text: $destinationStreamKey)
+                            .textFieldStyle(.roundedBorder)
+
+                        HStack {
+                            Button("Save destination") {
+                                do {
+                                    try publishingManager.saveDestination(
+                                        name: destinationName,
+                                        serverURL: destinationServerURL,
+                                        streamKey: destinationStreamKey
+                                    )
+                                    destinationStreamKey = ""
+                                } catch {
+                                    publishingManager.reportConfigurationError(error)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+
+                            if let selectedID = publishingManager.selectedDestinationID,
+                               let selected = publishingManager.destinations.first(where: { $0.id == selectedID }) {
+                                Button(role: .destructive) {
+                                    do {
+                                        try publishingManager.deleteDestination(selected)
+                                    } catch {
+                                        publishingManager.reportConfigurationError(error)
+                                    }
+                                } label: {
+                                    Text("Delete")
+                                }
+                            }
+                        }
+
+                        HStack {
+                            Button(publishingManager.status == .publishing
+                                   || publishingManager.status == .starting
+                                   || publishingManager.status == .connecting
+                                   ? "Stop publishing"
+                                   : "Start publishing") {
+                                if publishingManager.status == .publishing
+                                    || publishingManager.status == .starting
+                                    || publishingManager.status == .connecting {
+                                    publishingManager.stop()
+                                } else {
+                                    publishingManager.start()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(publishingManager.status == .publishing ? .red : .accentColor)
+
+                            if publishingManager.status == .failed
+                                || publishingManager.status == .reconnecting {
+                                Button("Retry") {
+                                    publishingManager.retry()
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+
+                GroupBox("Graphics and templates") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Favorites only", isOn: $showFavoriteTemplatesOnly)
+                        if let preview = graphicsManager.previewTemplate {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Preview only · not included in program output")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                GraphicsTemplateThumbnailView(
+                                    template: preview,
+                                    manager: graphicsManager
+                                )
+                                .frame(maxWidth: 260)
+                                Button("Clear preview") {
+                                    graphicsManager.previewTemplate = nil
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        ForEach(graphicsManager.library.filter {
+                            !showFavoriteTemplatesOnly || graphicsManager.isFavorite($0)
+                        }) { template in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 10) {
+                                    GraphicsTemplateThumbnailView(
+                                        template: template,
+                                        manager: graphicsManager
+                                    )
+                                    .frame(width: 112)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(template.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .lineLimit(2)
+                                        Text("\(template.elements.count) layers · \(template.behavior)")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Spacer(minLength: 2)
+                                    Button {
+                                        graphicsManager.setFavorite(
+                                            template,
+                                            isFavorite: !graphicsManager.isFavorite(template)
+                                        )
+                                    } label: {
+                                        Image(systemName: graphicsManager.isFavorite(template)
+                                              ? "star.fill" : "star")
+                                    }
+                                    .accessibilityLabel(graphicsManager.isFavorite(template)
+                                                        ? "Remove favorite" : "Add favorite")
+                                }
+                                HStack {
+                                    if template.kind == "transition" {
+                                        Button("Apply transition") {
+                                            compositionPipeline.setProgramTransition(
+                                                enabled: true,
+                                                type: template.transitionType,
+                                                durationMs: compositionPipeline.programTransitionDurationMs
+                                            )
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                    } else {
+                                        Button("Edit") { editingGraphicsTemplate = template }
+                                            .buttonStyle(.bordered)
+                                        Button("Preview") { graphicsManager.preview(template) }
+                                            .buttonStyle(.bordered)
+                                        if graphicsManager.activeTemplates.contains(where: { $0.id == template.id }) {
+                                            Button("Deactivate") {
+                                                graphicsManager.deactivate(template)
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .tint(.red)
+                                        } else {
+                                            Button("Activate") { graphicsManager.activate(template) }
+                                                .buttonStyle(.borderedProminent)
+                                        }
+                                    }
+                                    if !template.id.hasPrefix("builtin:") {
+                                        Menu {
+                                            Button {
+                                                exportTemplateShare(template)
+                                            } label: {
+                                                Label("Share template", systemImage: "square.and.arrow.up")
+                                            }
+                                            Button(role: .destructive) {
+                                                graphicsManager.delete(template)
+                                            } label: {
+                                                Label("Delete template", systemImage: "trash")
+                                            }
+                                        } label: {
+                                            Image(systemName: "ellipsis")
+                                        }
+                                        .accessibilityLabel("Template actions")
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        HStack {
+                            TextField("Lower-third text", text: $lowerThirdText)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Add") {
+                                graphicsManager.create(
+                                    title: lowerThirdText.isEmpty ? "Custom text" : lowerThirdText,
+                                    elements: [
+                                        GraphicsElement(
+                                            type: "text",
+                                            x: 0.08,
+                                            y: 0.82,
+                                            width: 0.84,
+                                            height: 0.10,
+                                            text: lowerThirdText.isEmpty ? "Custom text" : lowerThirdText
+                                        )
+                                    ]
+                                )
+                                lowerThirdText = ""
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        HStack {
+                            Button("Clear graphics") {
+                                graphicsManager.clear()
+                            }
+                            .buttonStyle(.bordered)
+                            if graphicsManager.previewTemplate != nil {
+                                Button("Clear preview") {
+                                    graphicsManager.previewTemplate = nil
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            Button("Import") {
+                                showingTemplateImporter = true
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Restore backup") {
+                                showingTemplateRestoreImporter = true
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Export backup") {
+                                exportTemplateBackup()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        HStack {
+                            Button("Import image / logo") {
+                                showingGraphicsImageImporter = true
+                            }
+                            .buttonStyle(.bordered)
+                            Text("\(graphicsManager.imageAssets.count) assets")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        if !graphicsManager.imageAssets.isEmpty {
+                            ScrollView(.horizontal) {
+                                HStack {
+                                    ForEach(graphicsManager.imageAssets) { asset in
+                                        VStack(spacing: 4) {
+                                            if let image = UIImage(contentsOfFile: asset.url.path) {
+                                                Image(uiImage: image)
+                                                    .resizable()
+                                                    .scaledToFit()
+                                                    .frame(width: 72, height: 48)
+                                            }
+                                            Text(asset.name)
+                                                .font(.caption2)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(width: 80)
+                                    }
+                                }
+                            }
+                        }
+                        if let error = graphicsManager.errorMessage {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        }
+                    }
+                }
+
+                GroupBox("Bible overlay") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField("Reference, for example John 3:16", text: $bibleReference)
+                            .textFieldStyle(.roundedBorder)
+                            .textInputAutocapitalization(.words)
+                        Button("Show verse") {
+                            do {
+                                showBibleReference(try hub.bibleRepository.lookup(bibleReference))
+                            } catch {
+                                bibleError = error.localizedDescription
+                                bibleResult = nil
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        if let bibleError {
+                            Text(bibleError)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        } else if let bibleResult {
+                            Text(bibleResult.canonicalReference)
+                                .font(.headline)
+                            Text(bibleResult.text)
+                                .font(.caption)
+                        }
+                    }
+                }
+
+                GroupBox("Program transitions") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Enable transitions", isOn: Binding(
+                            get: { compositionPipeline.programTransitionEnabled },
+                            set: { enabled in
+                                compositionPipeline.setProgramTransition(
+                                    enabled: enabled,
+                                    type: compositionPipeline.programTransitionType,
+                                    durationMs: compositionPipeline.programTransitionDurationMs
+                                )
+                            }
+                        ))
+                        Picker("Effect", selection: Binding(
+                            get: { compositionPipeline.programTransitionType },
+                            set: { type in
+                                compositionPipeline.setProgramTransition(
+                                    enabled: compositionPipeline.programTransitionEnabled,
+                                    type: type,
+                                    durationMs: compositionPipeline.programTransitionDurationMs
+                                )
+                            }
+                        )) {
+                            ForEach(ProgramCompositionPipeline.transitionNames.indices, id: \.self) { index in
+                                Text(ProgramCompositionPipeline.transitionNames[index])
+                                    .tag(index)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Stepper(
+                            "Duration: \(compositionPipeline.programTransitionDurationMs) ms",
+                            value: Binding(
+                                get: { compositionPipeline.programTransitionDurationMs },
+                                set: { duration in
+                                    compositionPipeline.setProgramTransition(
+                                        enabled: compositionPipeline.programTransitionEnabled,
+                                        type: compositionPipeline.programTransitionType,
+                                        durationMs: duration
+                                    )
+                                }
+                            ),
+                            in: 100...3000,
+                            step: 100
+                        )
+                        Text("Transitions are applied to program source changes and affect the program output.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                GroupBox("Camera autopilot") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Autopilot", selection: Binding(
+                            get: { cameraAutopilot.mode },
+                            set: { cameraAutopilot.setMode($0) }
+                        )) {
+                            ForEach(CameraAutopilotMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        HStack {
+                            Button(compositionPipeline.instantReplayActive
+                                   ? "Stop replay"
+                                   : "Instant replay") {
+                                if compositionPipeline.instantReplayActive {
+                                    compositionPipeline.stopInstantReplay()
+                                } else {
+                                    compositionPipeline.startInstantReplay(seconds: 10)
+                                }
+                            }
+                            .buttonStyle(compositionPipeline.instantReplayActive
+                                         ? .borderedProminent
+                                         : .bordered)
+                            if let replayStatus = compositionPipeline.replayStatus {
+                                Text(replayStatus)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        if cameraAutopilot.mode == .interval {
+                            Slider(
+                                value: $cameraAutopilot.intervalSeconds,
+                                in: 5...60,
+                                step: 5
+                            )
+                            .onChange(of: cameraAutopilot.intervalSeconds) { value in
+                                cameraAutopilot.setInterval(value)
+                            }
+                            Text("Switch every \(Int(cameraAutopilot.intervalSeconds)) seconds")
+                                .font(.caption)
+                        }
+                    }
+                }
+
+                GroupBox("Recording and clips") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let remaining = mediaCaptureManager.dailyRecordingSecondsRemaining {
+                            Text("Daily recording time remaining: \(formattedElapsed(TimeInterval(remaining)))")
+                                .font(.caption)
+                                .foregroundColor(remaining == 0 ? .red : .secondary)
+                        } else {
+                            Text("Daily recording limit: none")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("Recording")
+                                    .font(.headline)
+                                Text(mediaCaptureManager.recordingStatus == .idle
+                                     ? "Stopped"
+                                     : String(describing: mediaCaptureManager.recordingStatus).capitalized)
+                                    .font(.caption)
+                                Text(formattedElapsed(mediaCaptureManager.recordingElapsedSeconds))
+                                    .monospacedDigit()
+                                    .font(.caption)
+                            }
+                            Spacer()
+                            Button(mediaCaptureManager.recordingStatus == .initializing
+                                   ? "Cancel"
+                                   : (mediaCaptureManager.isRecording ? "Stop" : "Start")) {
+                                if mediaCaptureManager.isRecording
+                                    || mediaCaptureManager.recordingStatus == .initializing {
+                                    mediaCaptureManager.stopRecording()
+                                } else {
+                                    mediaCaptureManager.startRecording()
+                                }
+                            }
+                            .disabled(mediaCaptureManager.recordingStatus == .finalizing)
+                            .buttonStyle(mediaCaptureManager.isRecording ? .borderedProminent : .bordered)
+                            .tint(mediaCaptureManager.isRecording ? .red : .accentColor)
+                        }
+                        if mediaCaptureManager.isRecording {
+                            Button(mediaCaptureManager.recordingStatus == .paused ? "Resume" : "Pause") {
+                                mediaCaptureManager.setRecordingPaused(
+                                    mediaCaptureManager.recordingStatus != .paused
+                                )
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
+                        Divider()
+
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("Manual clip")
+                                    .font(.headline)
+                                Text(mediaCaptureManager.clipStatus == .idle
+                                     ? "Stopped"
+                                     : String(describing: mediaCaptureManager.clipStatus).capitalized)
+                                    .font(.caption)
+                                Text(formattedElapsed(mediaCaptureManager.clipElapsedSeconds))
+                                    .monospacedDigit()
+                                    .font(.caption)
+                            }
+                            Spacer()
+                            Button(mediaCaptureManager.clipStatus == .initializing
+                                   ? "Cancel clip"
+                                   : (mediaCaptureManager.isClipRecording ? "Stop clip" : "Start clip")) {
+                                if mediaCaptureManager.isClipRecording
+                                    || mediaCaptureManager.clipStatus == .initializing {
+                                    mediaCaptureManager.stopClip()
+                                } else {
+                                    mediaCaptureManager.startClip()
+                                }
+                            }
+                            .disabled(mediaCaptureManager.clipStatus == .finalizing)
+                            .buttonStyle(mediaCaptureManager.isClipRecording ? .borderedProminent : .bordered)
+                            .tint(mediaCaptureManager.isClipRecording ? .red : .accentColor)
+                        }
+                        if mediaCaptureManager.isClipRecording {
+                            Button(mediaCaptureManager.clipStatus == .paused ? "Resume clip" : "Pause clip") {
+                                mediaCaptureManager.setClipPaused(
+                                    mediaCaptureManager.clipStatus != .paused
+                                )
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        if let error = mediaCaptureManager.errorMessage {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        }
+                        if let warning = mediaCaptureManager.storageWarning {
+                            Label(warning, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                                .accessibilityLabel(warning)
+                        }
+                    }
+                }
+
+                GroupBox("Account and subscription") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(accountManager.status)
+                            .font(.headline)
+                        if accountManager.account == nil {
+                            TextField("Email", text: $loginEmail)
+                                .textContentType(.emailAddress)
+                                .keyboardType(.emailAddress)
+                                .textFieldStyle(.roundedBorder)
+                            SecureField("Password", text: $loginPassword)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Sign in") {
+                                accountManager.login(email: loginEmail, password: loginPassword)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        } else {
+                            if let email = accountManager.account?.email {
+                                Text(email).foregroundColor(.secondary)
+                            }
+                            Text(accountManager.entitlements.hasPremium
+                                 ? "Premium or trial active"
+                                 : "Free account")
+                                .font(.caption)
+                            if let expiry = accountManager.accessExpiresAt {
+                                Text("Access refreshes at \(expiry.formatted(date: .omitted, time: .shortened)).")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Button("Refresh account status") {
+                                accountManager.refreshSession()
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Sign out") {
+                                accountManager.logout()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        if let error = accountManager.errorMessage {
+                            Text(error).foregroundColor(.red).font(.caption)
+                        }
+                        if let checkoutStatus = accountManager.checkoutStatus {
+                            Text(checkoutStatus)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        TextField("Feedback", text: $feedbackMessage)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Send feedback") {
+                            accountManager.submitFeedback(
+                                category: "ios",
+                                email: loginEmail,
+                                message: feedbackMessage
+                            )
+                            feedbackMessage = ""
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Load plans") {
+                            accountManager.loadPlans()
+                        }
+                        .buttonStyle(.bordered)
+                        ForEach(accountManager.plans) { plan in
+                            HStack {
+                                Text(plan.name).font(.caption)
+                                Spacer()
+                                Button("Subscribe") {
+                                    accountManager.createCheckout(plan: plan) { url in
+                                        if let url {
+                                            UIApplication.shared.open(url, options: [:]) { opened in
+                                                if !opened {
+                                                    accountManager.checkoutLaunchFailed(
+                                                        "Unable to open the secure checkout page."
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(accountManager.checkoutPending)
+                            }
+                        }
+                    }
+                }
+
+                GroupBox("AI assistant") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Provider", selection: $productionAI.provider) {
+                            ForEach(ProductionAIProvider.allCases) { provider in
+                                Text(provider.title).tag(provider)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        if productionAI.provider != .off {
+                            SecureField("Provider API key", text: $productionAI.apiKey)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        HStack {
+                            Button(productionAI.status == "AI assistant stopped"
+                                   ? "Start AI"
+                                   : "Stop AI") {
+                                if productionAI.status == "AI assistant stopped" {
+                                    productionAI.start()
+                                } else {
+                                    productionAI.stop()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button("Speak Bible reference") {
+                                spokenBible.start { transcript in
+                                    handleSpokenBibleTranscript(transcript)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Stop speech") {
+                                spokenBible.stop()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        Toggle("Analyze live production audio with AI",
+                               isOn: $productionAI.audioAnalysisEnabled)
+                        Text("When enabled, the running AI assistant sends the Master audio mix in short chunks to the selected provider. Master audio must be running; turn this off to keep audio out of live AI analysis.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Toggle("Allow AI to display Bible passages",
+                               isOn: $productionAI.allowsBibleActions)
+                        Toggle("Allow AI to clear graphics",
+                               isOn: $productionAI.allowsClearActions)
+                        Toggle("Allow AI to display sermon points",
+                               isOn: $productionAI.allowsSermonPoints)
+                        Toggle("Allow AI to control camera autopilot",
+                               isOn: $productionAI.allowsAutocam)
+                        Text(productionAI.status).font(.caption)
+                        if !spokenBible.transcript.isEmpty {
+                            Text(spokenBible.transcript).font(.caption)
+                        }
+                        Text(localWhisper.status).font(.caption)
+                        Button("Import Whisper GGML") {
+                            showingWhisperImporter = true
+                        }
+                        .buttonStyle(.bordered)
+                        if let error = productionAI.errorMessage ?? spokenBible.errorMessage {
+                            Text(error).foregroundColor(.red).font(.caption)
+                        }
+                    }
+                }
+
+                GroupBox("Photography") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !accountManager.entitlements.hasPremium {
+                            Text("Photography is available to Premium users. Review plans in Account & subscriptions.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Text(photographyManager.status).font(.headline)
+                        Picker("Photo filter", selection: $photographyManager.selectedFilter) {
+                            ForEach(PhotographyFilter.allCases) { filter in
+                                Text(filter.title).tag(filter)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        HStack {
+                            Button("Start camera") {
+                                photographyManager.start()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!accountManager.entitlements.hasPremium)
+                            Button("Switch") {
+                                photographyManager.switchCamera()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!accountManager.entitlements.hasPremium)
+                            Button("Capture") {
+                                photographyManager.capture()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!accountManager.entitlements.hasPremium)
+                            Button("Stop") {
+                                photographyManager.stop()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        PhotographyTemplateEditor(manager: photographyManager)
+                        if let error = photographyManager.errorMessage {
+                            Text(error).foregroundColor(.red).font(.caption)
+                        }
+                        ForEach(photographyManager.items.prefix(12)) { item in
+                            HStack {
+                                Text(item.url.lastPathComponent).lineLimit(1)
+                                Spacer()
+                                Button(role: .destructive) {
+                                    photographyManager.delete(item)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GroupBox("Background music") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(backgroundMusic.status).font(.headline)
+                        Text(backgroundMusic.interruptionStatus)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if let error = backgroundMusic.errorMessage {
+                            Text(error).font(.caption).foregroundColor(.red)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(backgroundMusic.volume) },
+                                set: { backgroundMusic.setVolume(Float($0)) }
+                            ),
+                            in: 0...1
+                        )
+                        HStack {
+                            Button(backgroundMusic.isPlaying ? "Pause" : "Play") {
+                                backgroundMusic.isPlaying
+                                    ? backgroundMusic.pause()
+                                    : backgroundMusic.play()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button("Stop") {
+                                backgroundMusic.stop()
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Choose music") {
+                                showingMusicImporter = true
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        Text("Choose an audio file in device Files.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                GroupBox("Production settings") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Resolution", selection:
+                            Binding(
+                                get: { "\(productionSettings.preferences.resolutionWidth)x\(productionSettings.preferences.resolutionHeight)" },
+                                set: { value in
+                                    if value == "1280x720" {
+                                        productionSettings.preferences.resolutionWidth = 1280
+                                        productionSettings.preferences.resolutionHeight = 720
+                                    } else {
+                                        productionSettings.preferences.resolutionWidth = 1920
+                                        productionSettings.preferences.resolutionHeight = 1080
+                                    }
+                                }
+                            )
+                        ) {
+                            Text("720p").tag("1280x720")
+                            Text("1080p").tag("1920x1080")
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(outputConfigurationLocked)
+                        Stepper(
+                            "Frame rate: \(productionSettings.preferences.frameRate)",
+                            value: Binding(
+                                get: { productionSettings.preferences.frameRate },
+                                set: { productionSettings.preferences.frameRate = $0 }
+                            ),
+                            in: 24...30
+                        )
+                        .disabled(outputConfigurationLocked)
+                        Text("Video format applies to the program, recordings, and streaming. Stop active recording or publishing before changing it.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Toggle("Local camera mirror",
+                               isOn: $productionSettings.preferences.localMirrorEnabled)
+                        Toggle("Graphics by default",
+                               isOn: $productionSettings.preferences.graphicsEnabled)
+                        Toggle("Autopilot",
+                               isOn: $productionSettings.preferences.autopilotEnabled)
+                        Toggle("Monitor audio",
+                               isOn: $productionSettings.preferences.monitorAudioEnabled)
+                        Text("Use headphones while monitoring to avoid acoustic feedback.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        HStack {
+                            Button("Save settings") {
+                                productionSettings.preferences.selectedLayout =
+                                    compositionPipeline.layoutPreset.rawValue
+                                productionSettings.preferences.autopilotIntervalSeconds =
+                                    Int(cameraAutopilot.intervalSeconds)
+                                productionSettings.save()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button("Reset") {
+                                productionSettings.reset()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(outputConfigurationLocked)
+                        }
+                        if let error = productionSettings.errorMessage {
+                            Text(error).foregroundColor(.red).font(.caption)
+                        }
+                    }
+                }
+
+                GroupBox("Media library") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let error = mediaCaptureManager.library.errorMessage
+                            ?? mediaCatalogManager.errorMessage {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                        }
+                        mediaLibrarySection(
+                            title: "Recordings",
+                            items: mediaCaptureManager.library.recordings
+                        )
+                        Divider()
+                        mediaLibrarySection(
+                            title: "Clips",
+                            items: mediaCaptureManager.library.clips
+                        )
+                    }
+                }
+
+                GroupBox("Local camera") {
+                    VStack(spacing: 10) {
+                        GeometryReader { geometry in
+                            LocalCameraPreviewRepresentable(previewView: localCamera.previewView)
+                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                                .background(Color.black)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .gesture(
+                                    DragGesture(minimumDistance: 0)
+                                        .onEnded { value in
+                                            localCamera.setFocusAndExposure(
+                                                at: CGPoint(
+                                                    x: min(max(value.location.x / geometry.size.width, 0), 1),
+                                                    y: min(max(value.location.y / geometry.size.height, 0), 1)
+                                                )
+                                            )
+                                        }
+                                )
+                        }
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        HStack {
+                            Text(localCamera.status.title)
+                            Spacer()
+                            if localCamera.width > 0 {
+                                Text("\(localCamera.width)x\(localCamera.height)")
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .font(.caption)
+                        if let error = localCamera.errorMessage {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        }
+                        HStack {
+                            Button("Switch camera") {
+                                localCamera.switchCamera()
+                            }
+                            .buttonStyle(.bordered)
+                            Button(localCamera.status == .running ? "Stop camera" : "Start camera") {
+                                if localCamera.status == .running {
+                                    localCamera.stop()
+                                } else {
+                                    localCamera.start()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        if localCamera.availableCameras.count > 1 {
+                            Picker("Camera device", selection: Binding(
+                                get: { localCamera.activeCameraID ?? "" },
+                                set: { localCamera.selectCamera(deviceID: $0) }
+                            )) {
+                                ForEach(localCamera.availableCameras) { camera in
+                                    Text(camera.name).tag(camera.id)
+                                }
+                            }
+                        }
+                        if localCamera.status == .running {
+                            VStack(alignment: .leading) {
+                                HStack {
+                                    Text("Zoom")
+                                    Spacer()
+                                    Text(String(format: "%.1fx", localCamera.zoomFactor))
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(localCamera.zoomFactor) },
+                                        set: { localCamera.setZoom(CGFloat($0)) }
+                                    ),
+                                    in: Double(localCamera.minZoomFactor)...Double(max(localCamera.maxZoomFactor, localCamera.minZoomFactor))
+                                )
+                            }
+                            VStack(alignment: .leading) {
+                                Text("Exposure compensation")
+                                    .font(.caption)
+                                Slider(value: $localCamera.exposureCompensation,
+                                       in: localCamera.exposureCompensationRange)
+                                    .disabled(localCamera.manualExposureEnabled)
+                                .onChange(of: localCamera.exposureCompensation) { value in
+                                    localCamera.setExposureCompensation(value)
+                                }
+                                if localCamera.supportsManualWhiteBalance {
+                                    Text("White balance Kelvin")
+                                        .font(.caption)
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(localCamera.whiteBalanceKelvin) },
+                                            set: { localCamera.setWhiteBalanceKelvin(Int($0)) }
+                                        ),
+                                        in: 2800...10000,
+                                        step: 100
+                                    )
+                                }
+                                Text("Manual ISO and shutter")
+                                    .font(.caption)
+                                if localCamera.supportedShutterDenominators.isEmpty {
+                                    Text("Manual exposure is unavailable for this camera format.")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                } else {
+                                    Toggle("Enable manual exposure",
+                                           isOn: Binding(
+                                            get: { localCamera.manualExposureEnabled },
+                                            set: { enabled in
+                                                if enabled {
+                                                    localCamera.setISOAndShutter(
+                                                        iso: localCamera.iso,
+                                                        denominator: localCamera.shutterDenominator
+                                                    )
+                                                } else {
+                                                    localCamera.setAutomaticExposure()
+                                                }
+                                            }
+                                           ))
+                                    if localCamera.manualExposureEnabled {
+                                        Slider(value: $localCamera.iso,
+                                               in: localCamera.isoRange)
+                                            .onChange(of: localCamera.iso) { _ in
+                                            localCamera.setISOAndShutter(
+                                                iso: localCamera.iso,
+                                                denominator: localCamera.shutterDenominator
+                                            )
+                                        }
+                                        Slider(
+                                            value: $localCamera.shutterDenominator,
+                                            in: localCamera.shutterDenominatorRange,
+                                            step: 1
+                                        )
+                                        .onChange(of: localCamera.shutterDenominator) { _ in
+                                            localCamera.setISOAndShutter(
+                                                iso: localCamera.iso,
+                                                denominator: localCamera.shutterDenominator
+                                            )
+                                        }
+                                    }
+                                }
+                                if localCamera.supportsManualFocus {
+                                    Text("Manual focus")
+                                        .font(.caption)
+                                    Slider(
+                                        value: Binding(
+                                            get: { localCamera.focusPosition },
+                                            set: { localCamera.setManualFocus(position: $0) }
+                                        ),
+                                        in: 0...1
+                                    )
+                                }
+                            }
+                            HStack {
+                                Toggle("Lock focus/exposure", isOn:
+                                    Binding(
+                                        get: { localCamera.focusAndExposureLocked },
+                                        set: { _ in localCamera.toggleFocusAndExposureLock() }
+                                    )
+                                )
+                                Toggle("Lock white balance", isOn:
+                                    Binding(
+                                        get: { localCamera.whiteBalanceLocked },
+                                        set: { _ in localCamera.toggleWhiteBalanceLock() }
+                                    )
+                                )
+                            }
+                            .toggleStyle(.button)
+                            GroupBox("Camera presets") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    TextField("Preset name", text: $cameraPresetName)
+                                        .textFieldStyle(.roundedBorder)
+                                    HStack {
+                                        Button("Save preset") {
+                                            cameraPresetManager.save(
+                                                CameraPreset(
+                                                    name: cameraPresetName,
+                                                    position: localCamera.position,
+                                                    zoom: Float(localCamera.zoomFactor),
+                                                    exposureCompensation: localCamera.exposureCompensation,
+                                                    whiteBalanceKelvin: localCamera.whiteBalanceKelvin,
+                                                    iso: localCamera.iso,
+                                                    shutterDenominator: localCamera.shutterDenominator,
+                                                    deviceID: localCamera.activeCameraID,
+                                                    manualExposureEnabled: localCamera.manualExposureEnabled,
+                                                    manualFocusEnabled: localCamera.manualFocusEnabled,
+                                                    focusPosition: localCamera.focusPosition,
+                                                    whiteBalanceManual: localCamera.whiteBalanceLocked
+                                                )
+                                            )
+                                            if cameraPresetManager.errorMessage == nil {
+                                                cameraPresetName = ""
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                    ForEach(cameraPresetManager.presets(
+                                        forDeviceID: localCamera.activeCameraID
+                                    )) { preset in
+                                        HStack {
+                                            Text(preset.name)
+                                            Spacer()
+                                            Button("Apply") {
+                                                cameraPresetManager.apply(preset, camera: localCamera)
+                                            }
+                                            .buttonStyle(.bordered)
+                                            Button(role: .destructive) {
+                                                cameraPresetManager.delete(preset)
+                                            } label: {
+                                                Image(systemName: "trash")
+                                            }
+                                        }
+                                    }
+                                    if let error = cameraPresetManager.errorMessage {
+                                        Text(error).foregroundColor(.red).font(.caption)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GroupBox("Program output") {
+                    VStack(spacing: 10) {
+                        ProgramOutputPreviewRepresentable(previewView: compositionPipeline.outputPreviewView)
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .background(Color.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        Text(compositionPipeline.status)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Picker("Layout", selection: Binding(
+                            get: { compositionPipeline.layoutPreset },
+                            set: {
+                                compositionPipeline.setLayout($0)
+                                productionSettings.preferences.selectedLayout = $0.rawValue
+                            }
+                        )) {
+                            ForEach(ProgramLayoutPreset.allCases) { preset in
+                                Text(preset.title).tag(preset)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        if compositionPipeline.layoutPreset == .custom {
+                            Button("Edit custom layout positions") {
+                                showingProgramLayoutEditor = true
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        if let error = compositionPipeline.errorMessage {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.caption)
+                        }
+                        HStack {
+                            Button("Use local camera") {
+                                localCamera.status == .running
+                                    ? compositionPipeline.select(.local)
+                                    : compositionPipeline.select(nil)
+                            }
+                            .buttonStyle(compositionPipeline.selectedProgramSource == .local ? .borderedProminent : .bordered)
+                            ForEach(cameraManager.sources) { source in
+                                Button(source.name) {
+                                    compositionPipeline.select(.remote(source.id))
+                                }
+                                .buttonStyle(compositionPipeline.selectedProgramSource == .remote(source.id)
+                                             ? .borderedProminent
+                                             : .bordered)
+                            }
+                        }
+                    }
+                }
+
+                GroupBox("Remote camera previews") {
+                    if cameraManager.sources.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "video.slash")
+                                .font(.title)
+                                .foregroundColor(.secondary)
+                            Text("No remote cameras connected.")
+                                .foregroundColor(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 180)
+                    } else {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                            spacing: 12
+                        ) {
+                            ForEach(cameraManager.sources) { source in
+                                let selected = cameraManager.selectedSourceID == source.id
+                                RemoteCameraPreviewCard(
+                                    source: source,
+                                    selected: selected,
+                                    onSelect: { cameraManager.select(source) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if let error = hub.errorMessage {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Hub error: \(error)")
+                }
+
+                Button(hub.pairingCode == nil ? "Start Hub" : "Stop Hub") {
+                    if hub.pairingCode == nil {
+                        hub.start()
+                    } else {
+                        hub.stop()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(hub.pairingCode == nil ? .accentColor : .red)
+                .frame(maxWidth: .infinity)
+                .disabled(hub.status == .stopping)
+
+                if hub.status == .failed || hub.status == .retrying {
+                    Button("Retry Hub Connection") {
+                        hub.retry()
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                    .disabled(hub.status == .retrying)
+                }
+
+                NavigationLink(destination: RemoteCameraNodeView()) {
+                    Label("Open Remote Camera Node", systemImage: "video")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(24)
+        }
         .navigationTitle("Production Hub")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            productionAI.stop()
+            spokenBible.stop()
+            hub.stop()
+            cameraAutopilot.setSuspended(true)
+        }
+        .onAppear {
+            productionAI.restoreAPIKey()
+            productionAudio.onProductionAudioCaptureBegan = {
+                productionAI.beginAudioInput()
+            }
+            productionAudio.onProductionAudioSamples = { samples, sampleRate in
+                productionAI.appendAudioSamples(samples, sampleRate: sampleRate)
+                spokenBible.appendAudioSamples(samples, sampleRate: sampleRate)
+            }
+            productionAudio.onProductionAudioCaptureEnded = {
+                productionAI.endAudioInput()
+                spokenBible.stop()
+            }
+            accountManager.restoreSession()
+            cameraAutopilot.setSuspended(scenePhase != .active)
+            cameraAutopilot.setInterval(
+                Double(productionSettings.preferences.autopilotIntervalSeconds)
+            )
+            cameraAutopilot.setMode(
+                productionSettings.preferences.autopilotEnabled ? .interval : .off
+            )
+            if let layout = ProgramLayoutPreset(
+                rawValue: productionSettings.preferences.selectedLayout
+            ) {
+                compositionPipeline.setLayout(layout)
+            }
+            compositionPipeline.setLocalMirrorEnabled(
+                productionSettings.preferences.localMirrorEnabled
+            )
+            compositionPipeline.setGraphicsEnabled(
+                productionSettings.preferences.graphicsEnabled
+            )
+            applyProductionSettings()
+            compositionPipeline.setRemoteSourceOrder(cameraManager.sources.map(\.id))
+            compositionPipeline.setLocalCameraAvailable(localCamera.status == .running)
+            cameraAutopilot.updateSources(
+                localAvailable: localCamera.status == .running,
+                remoteIDs: cameraManager.sources.map(\.id)
+            )
+        }
+        .onChange(of: cameraManager.sources.map(\.id)) { remoteIDs in
+            compositionPipeline.setRemoteSourceOrder(remoteIDs)
+            cameraAutopilot.updateSources(
+                localAvailable: localCamera.status == .running,
+                remoteIDs: remoteIDs
+            )
+        }
+        .onChange(of: localCamera.status) { status in
+            compositionPipeline.setLocalCameraAvailable(status == .running)
+            cameraAutopilot.updateSources(
+                localAvailable: status == .running,
+                remoteIDs: cameraManager.sources.map(\.id)
+            )
+        }
+        .onChange(of: localCamera.position) { position in
+            compositionPipeline.setLocalPosition(position)
+        }
+        .onChange(of: productionSettings.preferences.autopilotEnabled) { enabled in
+            cameraAutopilot.setMode(enabled ? .interval : .off)
+        }
+        .onChange(of: productionSettings.preferences.localMirrorEnabled) { enabled in
+            compositionPipeline.setLocalMirrorEnabled(enabled)
+        }
+        .onChange(of: productionSettings.preferences.graphicsEnabled) { enabled in
+            compositionPipeline.setGraphicsEnabled(enabled)
+        }
+        .onChange(of: productionSettings.preferences) { _ in
+            applyProductionSettings()
+        }
+        .onChange(of: productionAI.directive) { directive in
+            guard let directive else { return }
+            applyProductionAIDirective(directive)
+        }
+        .onChange(of: cameraAutopilot.mode) { mode in
+            productionSettings.preferences.autopilotEnabled = mode != .off
+        }
+        .onChange(of: scenePhase) { phase in
+            cameraAutopilot.setSuspended(phase != .active)
+            if phase == .active {
+                accountManager.refreshSession()
+            }
+        }
+        .onChange(of: accountManager.entitlements) { _ in
+            mediaCaptureManager.refreshDailyRecordingEntitlement()
+            publishingManager.enforceCurrentEntitlement()
+            if !accountManager.entitlements.hasPremium {
+                photographyManager.stop()
+            }
+        }
+        .fileImporter(
+            isPresented: $showingTemplateImporter,
+            allowedContentTypes: [.json, .zip],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result,
+               let url = urls.first {
+                do {
+                    try graphicsManager.importTemplate(from: url)
+                } catch {
+                    graphicsManager.errorMessage = error.localizedDescription
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: $showingTemplateRestoreImporter,
+            allowedContentTypes: [.json, .zip],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result,
+               let url = urls.first {
+                do {
+                    try graphicsManager.restoreBackup(from: url)
+                } catch {
+                    graphicsManager.errorMessage = error.localizedDescription
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: $showingGraphicsImageImporter,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result,
+               let url = urls.first {
+                do {
+                    _ = try graphicsManager.importImage(from: url)
+                } catch {
+                    graphicsManager.errorMessage = error.localizedDescription
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: $showingMusicImporter,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result,
+               let url = urls.first {
+                backgroundMusic.load(url: url)
+            }
+        }
+        .fileImporter(
+            isPresented: $showingWhisperImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result,
+               let url = urls.first {
+                do {
+                    try localWhisper.importModel(from: url)
+                } catch {
+                    productionAI.errorMessage = error.localizedDescription
+                }
+            }
+        }
+        .sheet(item: $playbackItem) { item in
+            NavigationView {
+                MediaPlaybackView(item: item)
+                    .navigationTitle(item.displayName)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button("Share") {
+                                presentMediaShareSheet(item)
+                            }
+                        }
+                        .sheet(item: $editingGraphicsTemplate) { template in
+                            GraphicsTemplateEditorView(template: template, manager: graphicsManager)
+                        }
+                        .sheet(isPresented: $showingProgramLayoutEditor) {
+                            ProgramLayoutEditor(pipeline: compositionPipeline)
+                        }
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("Done") { playbackItem = nil }
+                        }
+                    }
+            }
+        }
+        .sheet(item: $mediaItemToRename) { item in
+            MediaRenameSheet(item: item) { newName in
+                mediaCaptureManager.rename(item, displayName: newName)
+                mediaItemToRename = nil
+            } onCancel: {
+                mediaItemToRename = nil
+            }
+        }
+    }
+
+    private func formattedElapsed(_ elapsed: TimeInterval) -> String {
+        let seconds = Int(elapsed)
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        let remaining = seconds % 60
+        return hours > 0
+            ? String(format: "%02d:%02d:%02d", hours, minutes, remaining)
+            : String(format: "%02d:%02d", minutes, remaining)
+    }
+
+    @ViewBuilder
+    private func mediaLibrarySection(title: String, items: [MasterMediaItem]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.headline)
+            if items.isEmpty {
+                Text("No \(title.lowercased()) yet.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(items) { item in
+                    let metadata = mediaCatalogManager.entry(for: item.url)
+                    HStack {
+                        Button {
+                            playbackItem = item
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(item.displayName)
+                                    .lineLimit(1)
+                                Text("\(ByteCountFormatter.string(fromByteCount: item.fileSizeBytes, countStyle: .file)) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                if let metadata {
+                                    Text("\(metadata.status.title) · \(formattedMediaDuration(metadata.durationSeconds))")
+                                        .font(.caption2)
+                                        .foregroundColor(metadata.status == .corrupt
+                                                         || metadata.status == .interrupted
+                                                         ? .orange : .secondary)
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            presentMediaShareSheet(item)
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share \(item.displayName) with media metadata")
+                        Button {
+                            mediaItemToRename = item
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .accessibilityLabel("Rename \(item.displayName)")
+                        if let metadata,
+                           metadata.status == .orphaned || metadata.status == .interrupted {
+                            Button("Recover") {
+                                mediaCatalogManager.recover(metadata)
+                            }
+                            .font(.caption)
+                            .accessibilityLabel("Recover \(item.displayName)")
+                        }
+                        Button(role: .destructive) {
+                            mediaCaptureManager.delete(item)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func presentMediaShareSheet(_ item: MasterMediaItem) {
+        let metadata = mediaCatalogManager.entry(for: item.url)
+        let source = MediaShareItemSource(item: item, metadata: metadata)
+        presentShareSheet(activityItems: [source])
+    }
+
+    private func formattedMediaDuration(_ duration: TimeInterval) -> String {
+        guard duration.isFinite, duration > 0 else { return "Duration checking" }
+        let seconds = Int(duration)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private func exportTemplateBackup() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("smstudio-template-backup.zip")
+        do {
+            try graphicsManager.exportBackup(to: url)
+            presentShareSheet(url: url)
+        } catch {
+            graphicsManager.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func exportTemplateShare(_ template: GraphicsTemplate) {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("smstudio-template-\(UUID().uuidString).zip")
+        do {
+            try graphicsManager.exportTemplate(template, to: url)
+            presentShareSheet(url: url)
+        } catch {
+            graphicsManager.errorMessage = error.localizedDescription
+        }
+    }
+
+    private var statusColor: Color {
+        switch hub.status {
+        case .stopped, .failed:
+            return .red
+        case .starting, .waitingForNetwork, .retrying, .stopping:
+            return .orange
+        case .waitingForCamera:
+            return .yellow
+        case .connected:
+            return .green
+        }
+    }
+}
+
+private enum PhotographyTemplateElement: Hashable, Identifiable {
+    case name
+    case headline
+    case subheadline
+    case logo
+    case additionalLogo(String)
+
+    var id: String {
+        switch self {
+        case .name: return "name"
+        case .headline: return "headline"
+        case .subheadline: return "subheadline"
+        case .logo: return "logo"
+        case let .additionalLogo(id): return "logo:\(id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .name: return "Name"
+        case .headline: return "Headline"
+        case .subheadline: return "Subheadline"
+        case .logo: return "Logo"
+        case .additionalLogo: return "Extra logo"
+        }
+    }
+}
+
+private struct PhotographyTemplateEditor: View {
+    @ObservedObject var manager: PhotographyManager
+    @State private var draft = PhotographyEventTemplate()
+    @State private var selectedElement = PhotographyTemplateElement.headline
+    @State private var showingArchiveImporter = false
+    @State private var showingLogoImporter = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Template", selection: $manager.selectedTemplateID) {
+                ForEach(manager.templates) { template in
+                    Text(template.name).tag(Optional(template.id))
+                }
+            }
+            .pickerStyle(.menu)
+            TextField("Template name", text: $draft.name)
+                .textFieldStyle(.roundedBorder)
+            TextField("Headline", text: $draft.headline)
+                .textFieldStyle(.roundedBorder)
+            TextField("Subheadline", text: $draft.subheadline)
+                .textFieldStyle(.roundedBorder)
+
+            GeometryReader { geometry in
+                let canvasSize = geometry.size
+                ZStack {
+                    PhotographyPreviewRepresentable(previewView: manager.previewView)
+                    if draft.frame {
+                        RoundedRectangle(cornerRadius: 2)
+                            .stroke(accentColor, lineWidth: max(2, canvasSize.width * 0.008))
+                            .padding(canvasSize.width * 0.035)
+                            .allowsHitTesting(false)
+                    }
+                    textOverlay(
+                        draft.name,
+                        placeholder: "Event",
+                        element: .name,
+                        color: .white,
+                        opacity: 1,
+                        rotation: 0,
+                        size: canvasSize
+                    )
+                    textOverlay(
+                        draft.headline,
+                        placeholder: "Headline",
+                        element: .headline,
+                        color: accentColor,
+                        opacity: Double(draft.headlineOpacity),
+                        rotation: Double(draft.headlineRotation),
+                        size: canvasSize
+                    )
+                    textOverlay(
+                        draft.subheadline,
+                        placeholder: "Subheadline",
+                        element: .subheadline,
+                        color: .white,
+                        opacity: Double(draft.subheadlineOpacity),
+                        rotation: Double(draft.subheadlineRotation),
+                        size: canvasSize
+                    )
+                    logoOverlay(
+                        element: .logo,
+                        uri: draft.logoUri,
+                        x: draft.logoX,
+                        y: draft.logoY,
+                        scale: draft.logoScale,
+                        opacity: draft.logoOpacity,
+                        rotation: draft.logoRotation,
+                        size: canvasSize
+                    )
+                    ForEach(draft.additionalLogos) { logo in
+                        logoOverlay(
+                            element: .additionalLogo(logo.id),
+                            uri: logo.uri,
+                            x: logo.x,
+                            y: logo.y,
+                            scale: logo.scale,
+                            opacity: logo.opacity,
+                            rotation: logo.rotation,
+                            size: canvasSize
+                        )
+                    }
+                }
+                .frame(width: canvasSize.width, height: canvasSize.height)
+                .clipped()
+            }
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary, lineWidth: 1))
+
+            Picker("Resize overlay", selection: $selectedElement) {
+                ForEach(elementOptions) { element in
+                    Text(element.title).tag(element)
+                }
+            }
+            .pickerStyle(.segmented)
+            Slider(value: scaleBinding, in: 0.5...3) {
+                Text("Overlay size")
+            }
+            Slider(value: opacityBinding, in: 0.1...1) {
+                Text("Opacity")
+            }
+            Slider(value: rotationBinding, in: -180...180) {
+                Text("Rotation")
+            }
+            .disabled(selectedElement == .name)
+            Toggle("Accent frame", isOn: $draft.frame)
+            ColorPicker(
+                "Accent color",
+                selection: Binding(
+                    get: { accentColor },
+                    set: { updateAccentColor($0) }
+                ),
+                supportsOpacity: false
+            )
+            HStack {
+                Button("New") {
+                    var template = manager.createTemplate()
+                    template.name = "New template"
+                    manager.saveTemplate(template)
+                    draft = manager.selectedTemplate
+                }
+                Button("Save") { saveDraft() }
+                Button("Delete", role: .destructive) {
+                    manager.deleteSelectedTemplate()
+                    draft = manager.selectedTemplate
+                }
+                .disabled(manager.templates.count <= 1)
+            }
+            HStack {
+                Button("Remove logo", role: .destructive) {
+                    removeSelectedLogo()
+                }
+                .disabled(!isLogoSelected)
+                Button("Import template") { showingArchiveImporter = true }
+            }
+            HStack {
+                Button("Export & share") { exportDraft() }
+                Button("Import logo") { showingLogoImporter = true }
+            }
+            if let error = errorMessage ?? manager.errorMessage {
+                Text(error).foregroundColor(.red).font(.caption)
+            }
+        }
+        .onAppear { draft = manager.selectedTemplate }
+        .onChange(of: manager.selectedTemplateID) { _ in
+            draft = manager.selectedTemplate
+        }
+        .fileImporter(
+            isPresented: $showingArchiveImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: false
+        ) { result in
+            do {
+                let urls = try result.get()
+                guard let url = urls.first else {
+                    throw NSError(
+                        domain: "PhotographyTemplate",
+                        code: 2,
+                        userInfo: [NSLocalizedDescriptionKey:
+                            "No template archive was selected."]
+                    )
+                }
+                try manager.importTemplateArchive(from: url)
+                draft = manager.selectedTemplate
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        .fileImporter(
+            isPresented: $showingLogoImporter,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            do {
+                let urls = try result.get()
+                guard let url = urls.first else {
+                    throw NSError(
+                        domain: "PhotographyTemplate",
+                        code: 2,
+                        userInfo: [NSLocalizedDescriptionKey: "No logo image was selected."]
+                    )
+                }
+                let uri = try manager.importTemplateLogo(from: url)
+                if draft.logoUri.isEmpty {
+                    draft.logoUri = uri
+                } else {
+                    draft.additionalLogos.append(PhotographyTemplateLogo(uri: uri))
+                }
+                saveDraft()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private var scaleBinding: Binding<Double> {
+        Binding(
+            get: { Double(scale(for: selectedElement, in: draft)) },
+            set: { updateScale(Float($0), for: selectedElement) }
+        )
+    }
+
+    private var opacityBinding: Binding<Double> {
+        Binding(
+            get: { Double(opacity(for: selectedElement, in: draft)) },
+            set: { updateOpacity(Float($0), for: selectedElement) }
+        )
+    }
+
+    private var rotationBinding: Binding<Double> {
+        Binding(
+            get: { Double(rotation(for: selectedElement, in: draft)) },
+            set: { updateRotation(Float($0), for: selectedElement) }
+        )
+    }
+
+    private var elementOptions: [PhotographyTemplateElement] {
+        [.name, .headline, .subheadline, .logo]
+            + draft.additionalLogos.map { .additionalLogo($0.id) }
+    }
+
+    private var isLogoSelected: Bool {
+        switch selectedElement {
+        case .logo, .additionalLogo: return true
+        default: return false
+        }
+    }
+
+    private var accentColor: Color {
+        let value = UInt32(bitPattern: Int32(truncatingIfNeeded: draft.accent))
+        return Color(
+            red: Double((value >> 16) & 0xff) / 255,
+            green: Double((value >> 8) & 0xff) / 255,
+            blue: Double(value & 0xff) / 255
+        )
+    }
+
+    private func textOverlay(
+        _ text: String,
+        placeholder: String,
+        element: PhotographyTemplateElement,
+        color: Color,
+        opacity: Double,
+        rotation: Double,
+        size: CGSize
+    ) -> some View {
+        Text(text.isEmpty ? placeholder : text)
+            .font(.system(
+                size: max(12, size.height * CGFloat(scale(for: element, in: draft)) * 0.075),
+                weight: .bold
+            ))
+            .foregroundColor(color)
+            .shadow(color: .black.opacity(0.8), radius: 3)
+            .opacity(opacity)
+            .rotationEffect(.degrees(rotation))
+            .position(position(for: element, in: draft, size: size))
+            .gesture(
+                DragGesture().onEnded { value in
+                    move(element, by: value.translation, in: size)
+                }
+            )
+    }
+
+    @ViewBuilder
+    private func logoOverlay(
+        element: PhotographyTemplateElement,
+        uri: String,
+        x: Float,
+        y: Float,
+        scale: Float,
+        opacity: Float,
+        rotation: Float,
+        size: CGSize
+    ) -> some View {
+        Group {
+            if let image = manager.logoImage(for: uri) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Text("Logo")
+                    .font(.caption.bold())
+                    .foregroundColor(.white)
+                    .padding(8)
+                    .background(.black.opacity(0.65))
+            }
+        }
+        .frame(width: max(44, size.width * 0.18 * CGFloat(scale)),
+               height: max(30, size.height * 0.22 * CGFloat(scale)))
+        .opacity(Double(opacity))
+        .rotationEffect(.degrees(Double(rotation)))
+        .position(x: CGFloat(x) * size.width, y: CGFloat(y) * size.height)
+        .gesture(
+            DragGesture().onEnded { value in
+                move(element, by: value.translation, in: size)
+            }
+        )
+    }
+
+    private func position(
+        for element: PhotographyTemplateElement,
+        in template: PhotographyEventTemplate,
+        size: CGSize
+    ) -> CGPoint {
+        let coordinates: (Float, Float)
+        switch element {
+        case .name: coordinates = (template.nameX, template.nameY)
+        case .headline: coordinates = (template.headlineX, template.headlineY)
+        case .subheadline: coordinates = (template.subheadlineX, template.subheadlineY)
+        case .logo: coordinates = (template.logoX, template.logoY)
+        case let .additionalLogo(id):
+            guard let logo = template.additionalLogos.first(where: { $0.id == id }) else {
+                return .zero
+            }
+            coordinates = (logo.x, logo.y)
+        }
+        return CGPoint(x: CGFloat(coordinates.0) * size.width,
+                       y: CGFloat(coordinates.1) * size.height)
+    }
+
+    private func scale(
+        for element: PhotographyTemplateElement,
+        in template: PhotographyEventTemplate
+    ) -> Float {
+        switch element {
+        case .name: return template.nameScale
+        case .headline: return template.headlineScale
+        case .subheadline: return template.subheadlineScale
+        case .logo: return template.logoScale
+        case let .additionalLogo(id):
+            return template.additionalLogos.first(where: { $0.id == id })?.scale ?? 1
+        }
+    }
+
+    private func updateScale(_ value: Float, for element: PhotographyTemplateElement) {
+        switch element {
+        case .name: draft.nameScale = value
+        case .headline: draft.headlineScale = value
+        case .subheadline: draft.subheadlineScale = value
+        case .logo: draft.logoScale = value
+        case let .additionalLogo(id):
+            guard let index = draft.additionalLogos.firstIndex(where: { $0.id == id }) else {
+                return
+            }
+            draft.additionalLogos[index].scale = value
+        }
+    }
+
+    private func opacity(
+        for element: PhotographyTemplateElement,
+        in template: PhotographyEventTemplate
+    ) -> Float {
+        switch element {
+        case .name: return 1
+        case .headline: return template.headlineOpacity
+        case .subheadline: return template.subheadlineOpacity
+        case .logo: return template.logoOpacity
+        case let .additionalLogo(id):
+            return template.additionalLogos.first(where: { $0.id == id })?.opacity ?? 1
+        }
+    }
+
+    private func updateOpacity(_ value: Float, for element: PhotographyTemplateElement) {
+        switch element {
+        case .name: break
+        case .headline: draft.headlineOpacity = value
+        case .subheadline: draft.subheadlineOpacity = value
+        case .logo: draft.logoOpacity = value
+        case let .additionalLogo(id):
+            guard let index = draft.additionalLogos.firstIndex(where: { $0.id == id }) else {
+                return
+            }
+            draft.additionalLogos[index].opacity = value
+        }
+    }
+
+    private func rotation(
+        for element: PhotographyTemplateElement,
+        in template: PhotographyEventTemplate
+    ) -> Float {
+        switch element {
+        case .name: return 0
+        case .headline: return template.headlineRotation
+        case .subheadline: return template.subheadlineRotation
+        case .logo: return template.logoRotation
+        case let .additionalLogo(id):
+            return template.additionalLogos.first(where: { $0.id == id })?.rotation ?? 0
+        }
+    }
+
+    private func updateRotation(_ value: Float, for element: PhotographyTemplateElement) {
+        switch element {
+        case .name: break
+        case .headline: draft.headlineRotation = value
+        case .subheadline: draft.subheadlineRotation = value
+        case .logo: draft.logoRotation = value
+        case let .additionalLogo(id):
+            guard let index = draft.additionalLogos.firstIndex(where: { $0.id == id }) else {
+                return
+            }
+            draft.additionalLogos[index].rotation = value
+        }
+    }
+
+    private func updateAccentColor(_ color: Color) {
+        let value = UIColor(color)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        guard value.getRed(&red, green: &green, blue: &blue, alpha: nil) else { return }
+        let argb = 0xff000000
+            | (Int((red * 255).rounded()) << 16)
+            | (Int((green * 255).rounded()) << 8)
+            | Int((blue * 255).rounded())
+        draft.accent = Int(Int32(bitPattern: UInt32(argb)))
+    }
+
+    private func move(
+        _ element: PhotographyTemplateElement,
+        by translation: CGSize,
+        in size: CGSize
+    ) {
+        guard size.width > 0, size.height > 0 else { return }
+        let xDelta = Float(translation.width / size.width)
+        let yDelta = Float(translation.height / size.height)
+        switch element {
+        case .name:
+            draft.nameX = min(max(draft.nameX + xDelta, 0), 1)
+            draft.nameY = min(max(draft.nameY + yDelta, 0), 1)
+        case .headline:
+            draft.headlineX = min(max(draft.headlineX + xDelta, 0), 1)
+            draft.headlineY = min(max(draft.headlineY + yDelta, 0), 1)
+        case .subheadline:
+            draft.subheadlineX = min(max(draft.subheadlineX + xDelta, 0), 1)
+            draft.subheadlineY = min(max(draft.subheadlineY + yDelta, 0), 1)
+        case .logo:
+            draft.logoX = min(max(draft.logoX + xDelta, 0), 1)
+            draft.logoY = min(max(draft.logoY + yDelta, 0), 1)
+        case let .additionalLogo(id):
+            guard let index = draft.additionalLogos.firstIndex(where: { $0.id == id }) else {
+                return
+            }
+            draft.additionalLogos[index].x = min(max(draft.additionalLogos[index].x + xDelta, 0), 1)
+            draft.additionalLogos[index].y = min(max(draft.additionalLogos[index].y + yDelta, 0), 1)
+        }
+    }
+
+    private func removeSelectedLogo() {
+        switch selectedElement {
+        case .logo:
+            draft.logoUri = ""
+        case let .additionalLogo(id):
+            draft.additionalLogos.removeAll { $0.id == id }
+            selectedElement = .logo
+        default:
+            break
+        }
+    }
+
+    private func saveDraft() {
+        manager.saveTemplate(draft)
+        if manager.errorMessage == nil {
+            errorMessage = nil
+        }
+    }
+
+    private func exportDraft() {
+        do {
+            let url = try manager.exportTemplate(draft)
+            presentShareSheet(url: url)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private func presentShareSheet(url: URL) {
+    presentShareSheet(activityItems: [url])
+}
+
+private func presentShareSheet(activityItems: [Any]) {
+    guard let root = UIApplication.shared.connectedScenes
+        .compactMap({ $0 as? UIWindowScene })
+        .flatMap({ $0.windows })
+        .first(where: { $0.isKeyWindow })?.rootViewController else { return }
+    let controller = UIActivityViewController(activityItems: activityItems,
+                                              applicationActivities: nil)
+    root.present(controller, animated: true)
+}
+
+private extension MediaCatalogStatus {
+    var title: String {
+        switch self {
+        case .writing: return "Writing"
+        case .validating: return "Validating"
+        case .saved: return "Saved"
+        case .recovered: return "Recovered"
+        case .orphaned: return "Uncatalogued"
+        case .interrupted: return "Interrupted"
+        case .missing: return "Missing"
+        case .corrupt: return "Possibly corrupt"
+        }
+    }
+}
+
+private final class MediaShareItemSource: NSObject, UIActivityItemSource {
+    private let item: MasterMediaItem
+    private let metadata: MediaCatalogEntry?
+
+    init(item: MasterMediaItem, metadata: MediaCatalogEntry?) {
+        self.item = item
+        self.metadata = metadata
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        item.url
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        item.url
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
+        var details = [item.kind == .clip ? "Clip" : "Recording", item.displayName]
+        if let metadata {
+            if metadata.durationSeconds > 0 {
+                details.append(String(format: "%d:%02d",
+                                      Int(metadata.durationSeconds) / 60,
+                                      Int(metadata.durationSeconds) % 60))
+            }
+            details.append(ByteCountFormatter.string(fromByteCount: metadata.fileSizeBytes,
+                                                     countStyle: .file))
+            details.append(metadata.recordedAt.formatted(date: .abbreviated, time: .shortened))
+        }
+        return details.joined(separator: " · ")
+    }
+
+    func activityViewControllerLinkMetadata(
+        _ activityViewController: UIActivityViewController
+    ) -> LPLinkMetadata? {
+        let link = LPLinkMetadata()
+        link.title = self.activityViewController(
+            activityViewController,
+            subjectForActivityType: nil
+        )
+        link.originalURL = item.url
+        link.url = item.url
+        return link
+    }
+}
+
+private struct MediaRenameSheet: View {
+    let item: MasterMediaItem
+    let onSave: (String) -> Void
+    let onCancel: () -> Void
+    @State private var displayName: String
+
+    init(item: MasterMediaItem,
+         onSave: @escaping (String) -> Void,
+         onCancel: @escaping () -> Void) {
+        self.item = item
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _displayName = State(initialValue: item.displayName)
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                TextField("Clip name", text: $displayName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+            }
+            .navigationTitle("Rename media")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(displayName)
+                    }
+                    .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+private struct MediaPlaybackView: View {
+    let item: MasterMediaItem
+
+    var body: some View {
+        VideoPlayer(player: AVPlayer(url: item.url))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
+    }
+}
+
+private struct RemoteCameraPreviewCard: View {
+    @ObservedObject var source: RemoteCameraSource
+    let selected: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    RemoteCameraPreviewRepresentable(previewView: source.previewView)
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                            .padding(6)
+                    }
+                }
+                HStack {
+                    Text(source.name)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(source.status.title)
+                        .font(.caption)
+                        .foregroundColor(
+                            source.status == .decoding ? .green :
+                                (source.status == .signalLost || source.status == .decoderError
+                                    ? .red : .secondary)
+                        )
+                }
+                Text(source.diagnosticsSummary)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                if let error = source.errorMessage {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundColor(.red)
+                        .lineLimit(2)
+                }
+                if let width = source.width, let height = source.height {
+                    Text("\(width)x\(height)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                if selected {
+                    Text("Selected for program")
+                        .font(.caption.bold())
+                        .foregroundColor(.accentColor)
+                }
+            }
+            .padding(8)
+            .background(Color(.secondarySystemBackground))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(selected ? Color.accentColor : Color.clear, lineWidth: 2)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -102,6 +2944,108 @@ private struct RemoteCameraNodeView: View {
                 .tint(model.isActive ? .red : .accentColor)
                 .disabled(!model.isActive && pairingCode.count != 6)
 
+                GroupBox("Camera controls") {
+                    if let capabilities = model.cameraCapabilities {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("\(capabilities.deviceName) · ISO \(Int(capabilities.isoRange.lowerBound))–\(Int(capabilities.isoRange.upperBound))")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            effectSlider(
+                                "Zoom",
+                                value: Binding(
+                                    get: { model.cameraControls.zoom },
+                                    set: { model.cameraControls.zoom = $0 }
+                                ),
+                                range: capabilities.zoomRange
+                            )
+                            effectSlider(
+                                "Exposure compensation",
+                                value: Binding(
+                                    get: { model.cameraControls.exposureCompensation },
+                                    set: { model.cameraControls.exposureCompensation = $0 }
+                                ),
+                                range: capabilities.exposureCompensationRange
+                            )
+                            Toggle("Manual ISO and shutter",
+                                   isOn: $model.cameraControls.manualExposureEnabled)
+                                .disabled(capabilities.shutterDenominators.isEmpty)
+                            Toggle("Lock exposure",
+                                   isOn: $model.cameraControls.exposureLocked)
+                                .disabled(!capabilities.exposureLockAvailable
+                                    || model.cameraControls.manualExposureEnabled)
+                            if model.cameraControls.manualExposureEnabled,
+                               !capabilities.shutterDenominators.isEmpty {
+                                effectSlider(
+                                    "ISO",
+                                    value: $model.cameraControls.iso,
+                                    range: capabilities.isoRange
+                                )
+                                Picker("Shutter speed",
+                                       selection: $model.cameraControls.shutterDenominator) {
+                                    ForEach(capabilities.shutterDenominators, id: \.self) { denominator in
+                                        Text("1/\(denominator) s").tag(denominator)
+                                    }
+                                }
+                            }
+                            Toggle("Manual focus", isOn: $model.cameraControls.manualFocusEnabled)
+                                .disabled(!capabilities.manualFocusAvailable)
+                            Toggle("Lock focus",
+                                   isOn: $model.cameraControls.focusLocked)
+                                .disabled(!capabilities.focusLockAvailable
+                                    || model.cameraControls.manualFocusEnabled)
+                            Button("Focus once") { model.focusOnce() }
+                                .buttonStyle(.bordered)
+                                .disabled(model.cameraControls.manualFocusEnabled
+                                    || model.cameraControls.focusLocked)
+                            if model.cameraControls.manualFocusEnabled {
+                                effectSlider(
+                                    "Focus position",
+                                    value: $model.cameraControls.focusPosition,
+                                    range: 0...1
+                                )
+                            }
+                            Picker("White balance",
+                                   selection: $model.cameraControls.whiteBalancePreset) {
+                                ForEach(RemoteCameraWhiteBalancePreset.allCases.filter {
+                                    $0 == .auto || capabilities.manualWhiteBalanceAvailable
+                                }) { preset in
+                                    Text(preset.title).tag(preset)
+                                }
+                            }
+                            if model.cameraControls.whiteBalancePreset == .manualKelvin {
+                                VStack(alignment: .leading) {
+                                    Text("White balance: \(model.cameraControls.whiteBalanceKelvin) K")
+                                        .font(.caption)
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(model.cameraControls.whiteBalanceKelvin) },
+                                            set: { model.cameraControls.whiteBalanceKelvin = Int($0) }
+                                        ),
+                                        in: 2000...10000,
+                                        step: 100
+                                    )
+                                }
+                            }
+                            Text("Controls apply on this device. Android-compatible SRT carries media, not camera-control commands.")
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                        }
+                    } else {
+                        Text("Camera capability probing is available after the node starts.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                if let capabilities = model.cameraCapabilities {
+                    RemoteCameraPresetPanel(
+                        manager: model.cameraPresetManager,
+                        deviceID: capabilities.deviceID,
+                        presetName: $model.cameraPresetName,
+                        onSave: model.saveCameraPreset,
+                        onApply: model.applyCameraPreset
+                    )
+                }
+
                 GroupBox("Video effects") {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle("Automatic low-light enhancement", isOn: $model.effects.automaticLowLight)
@@ -127,6 +3071,7 @@ private struct RemoteCameraNodeView: View {
         .navigationTitle("Remote Camera Node")
         .onDisappear { model.stop() }
         .onChange(of: model.effects) { _ in model.applyEffects() }
+        .onChange(of: model.cameraControls) { _ in model.applyCameraControls() }
     }
 
     private func effectSlider(
@@ -152,11 +3097,50 @@ private struct RemoteCameraNodeView: View {
     }
 }
 
+private struct RemoteCameraPresetPanel: View {
+    @ObservedObject var manager: CameraPresetManager
+    let deviceID: String
+    @Binding var presetName: String
+    let onSave: () -> Void
+    let onApply: (CameraPreset) -> Void
+
+    var body: some View {
+        GroupBox("Camera presets") {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Preset name", text: $presetName)
+                    .textFieldStyle(.roundedBorder)
+                Button("Save preset", action: onSave)
+                    .buttonStyle(.bordered)
+                ForEach(manager.presets(forDeviceID: deviceID)) { preset in
+                    HStack {
+                        Text(preset.name)
+                        Spacer()
+                        Button("Apply") { onApply(preset) }
+                            .buttonStyle(.bordered)
+                        Button(role: .destructive) {
+                            manager.delete(preset)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                    }
+                }
+                if let error = manager.errorMessage {
+                    Text(error).font(.caption).foregroundColor(.red)
+                }
+            }
+        }
+    }
+}
+
 private final class RemoteCameraNodeViewModel: NSObject, ObservableObject {
     @Published private(set) var stateText = "Stopped"
     @Published private(set) var errorText: String?
     @Published private(set) var isActive = false
     @Published var effects = RemoteCameraEffectsSettings()
+    @Published var cameraControls = RemoteCameraNodeControls()
+    @Published private(set) var cameraCapabilities: RemoteCameraNodeCapabilities?
+    @Published var cameraPresetName = ""
+    let cameraPresetManager = CameraPresetManager()
     private var node: RemoteCameraNode?
 
     func toggle(pairingCode: String) {
@@ -167,6 +3151,7 @@ private final class RemoteCameraNodeViewModel: NSObject, ObservableObject {
         let cameraNode = RemoteCameraNode()
         cameraNode.delegate = self
         cameraNode.updateEffects(effects)
+        cameraNode.updateCameraControls(cameraControls)
         node = cameraNode
         isActive = true
         errorText = nil
@@ -185,6 +3170,61 @@ private final class RemoteCameraNodeViewModel: NSObject, ObservableObject {
     func applyEffects() {
         node?.updateEffects(effects)
     }
+
+    func applyCameraControls() {
+        node?.updateCameraControls(cameraControls)
+    }
+
+    func focusOnce() {
+        node?.focusOnce()
+    }
+
+    func saveCameraPreset() {
+        guard let cameraCapabilities else { return }
+        cameraPresetManager.save(
+            CameraPreset(
+                name: cameraPresetName,
+                position: .back,
+                zoom: cameraControls.zoom,
+                exposureCompensation: cameraControls.exposureCompensation,
+                whiteBalanceKelvin: cameraControls.whiteBalanceKelvin,
+                iso: cameraControls.iso,
+                shutterDenominator: Float(cameraControls.shutterDenominator),
+                deviceID: cameraCapabilities.deviceID,
+                manualExposureEnabled: cameraControls.manualExposureEnabled,
+                exposureLocked: cameraControls.exposureLocked,
+                manualFocusEnabled: cameraControls.manualFocusEnabled,
+                focusLocked: cameraControls.focusLocked,
+                focusPosition: cameraControls.focusPosition,
+                whiteBalanceManual: cameraControls.whiteBalancePreset != .auto,
+                whiteBalanceMode: cameraControls.whiteBalancePreset.rawValue
+            )
+        )
+        if cameraPresetManager.errorMessage == nil {
+            cameraPresetName = ""
+        }
+    }
+
+    func applyCameraPreset(_ preset: CameraPreset) {
+        guard preset.deviceID == cameraCapabilities?.deviceID else { return }
+        cameraControls.zoom = preset.zoom
+        cameraControls.exposureCompensation = preset.exposureCompensation
+        cameraControls.whiteBalanceKelvin = preset.whiteBalanceKelvin
+        cameraControls.iso = preset.iso
+        cameraControls.shutterDenominator = Int(preset.shutterDenominator)
+        cameraControls.manualExposureEnabled = preset.manualExposureEnabled ?? false
+        cameraControls.exposureLocked = preset.exposureLocked ?? false
+        cameraControls.manualFocusEnabled = preset.manualFocusEnabled ?? false
+        cameraControls.focusLocked = preset.focusLocked ?? false
+        cameraControls.focusPosition = preset.focusPosition ?? 0.5
+        if let mode = preset.whiteBalanceMode,
+           let preset = RemoteCameraWhiteBalancePreset(rawValue: mode) {
+            cameraControls.whiteBalancePreset = preset
+        } else {
+            cameraControls.whiteBalancePreset = preset.whiteBalanceManual == true
+                ? .manualKelvin : .auto
+        }
+    }
 }
 
 extension RemoteCameraNodeViewModel: RemoteCameraNodeDelegate {
@@ -197,5 +3237,20 @@ extension RemoteCameraNodeViewModel: RemoteCameraNodeDelegate {
 
     func remoteCameraNode(_ node: RemoteCameraNode, didFail error: Error) {
         errorText = error.localizedDescription
+    }
+
+    func remoteCameraNode(
+        _ node: RemoteCameraNode,
+        didUpdateCameraCapabilities capabilities: RemoteCameraNodeCapabilities
+    ) {
+        cameraCapabilities = capabilities
+        cameraControls.zoom = min(
+            max(cameraControls.zoom, capabilities.zoomRange.lowerBound),
+            capabilities.zoomRange.upperBound
+        )
+        cameraControls.iso = min(
+            max(cameraControls.iso, capabilities.isoRange.lowerBound),
+            capabilities.isoRange.upperBound
+        )
     }
 }

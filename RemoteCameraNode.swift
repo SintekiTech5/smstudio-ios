@@ -74,10 +74,76 @@ struct EncodedAccessUnit {
     }
 }
 
+struct RemoteCameraNodeControls: Equatable {
+    var zoom: Float = 1
+    var exposureCompensation: Float = 0
+    var manualExposureEnabled = false
+    var iso: Float = 100
+    var shutterDenominator = 60
+    var manualFocusEnabled = false
+    var focusLocked = false
+    var focusPosition: Float = 0.5
+    var exposureLocked = false
+    var whiteBalancePreset: RemoteCameraWhiteBalancePreset = .auto
+    var whiteBalanceKelvin = 5600
+}
+
+enum RemoteCameraWhiteBalancePreset: String, CaseIterable, Identifiable {
+    case auto
+    case daylight
+    case cloudy
+    case shade
+    case tungsten
+    case fluorescent
+    case manualKelvin
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .auto: return "Auto"
+        case .daylight: return "Daylight"
+        case .cloudy: return "Cloudy"
+        case .shade: return "Shade"
+        case .tungsten: return "Tungsten"
+        case .fluorescent: return "Fluorescent"
+        case .manualKelvin: return "Manual Kelvin"
+        }
+    }
+
+    var temperature: Int? {
+        switch self {
+        case .auto: return nil
+        case .daylight: return 5600
+        case .cloudy: return 6500
+        case .shade: return 7500
+        case .tungsten: return 3200
+        case .fluorescent: return 4000
+        case .manualKelvin: return nil
+        }
+    }
+}
+
+struct RemoteCameraNodeCapabilities: Equatable {
+    let deviceID: String
+    let deviceName: String
+    let isoRange: ClosedRange<Float>
+    let shutterDenominators: [Int]
+    let exposureCompensationRange: ClosedRange<Float>
+    let zoomRange: ClosedRange<Float>
+    let manualFocusAvailable: Bool
+    let manualWhiteBalanceAvailable: Bool
+    let focusLockAvailable: Bool
+    let exposureLockAvailable: Bool
+}
+
 protocol RemoteCameraNodeDelegate: AnyObject {
     func remoteCameraNode(_ node: RemoteCameraNode, didChangeState state: RemoteCameraNode.State)
     func remoteCameraNode(_ node: RemoteCameraNode, didFail error: Error)
     func remoteCameraNode(_ node: RemoteCameraNode, didProduce accessUnit: EncodedAccessUnit)
+    func remoteCameraNode(
+        _ node: RemoteCameraNode,
+        didUpdateCameraCapabilities capabilities: RemoteCameraNodeCapabilities
+    )
 }
 
 private final class CompressionCallbackContext {
@@ -92,6 +158,10 @@ extension RemoteCameraNodeDelegate {
     func remoteCameraNode(_ node: RemoteCameraNode, didChangeState state: RemoteCameraNode.State) {}
     func remoteCameraNode(_ node: RemoteCameraNode, didFail error: Error) {}
     func remoteCameraNode(_ node: RemoteCameraNode, didProduce accessUnit: EncodedAccessUnit) {}
+    func remoteCameraNode(
+        _ node: RemoteCameraNode,
+        didUpdateCameraCapabilities capabilities: RemoteCameraNodeCapabilities
+    ) {}
 }
 
 final class RemoteCameraNode: NSObject {
@@ -115,6 +185,7 @@ final class RemoteCameraNode: NSObject {
     private let stateLock = NSLock()
     private var storedState: State = .stopped
     private var captureSession: AVCaptureSession?
+    private var captureDevice: AVCaptureDevice?
     private var videoOutput: AVCaptureVideoDataOutput?
     private var compressionSession: VTCompressionSession?
     private var compressionCallbackContext: UnsafeMutableRawPointer?
@@ -123,6 +194,12 @@ final class RemoteCameraNode: NSObject {
     private var isStopping = false
     private var pairingCode = ""
     private var srtPassphrase = ""
+    private let audioEngine = AVAudioEngine()
+    private let audioQueue = DispatchQueue(label: "com.multicam.remote-camera.audio")
+    private var accumulatedPcm = [Int16]()
+    private var audioPresentationTimeUs: UInt64 = 0
+    private let stableRemoteDeviceID: String
+    private var cameraControls = RemoteCameraNodeControls()
 
     var state: State {
         stateLock.lock()
@@ -131,6 +208,15 @@ final class RemoteCameraNode: NSObject {
     }
 
     override init() {
+        if let stored = UserDefaults.standard.string(forKey: "com.masterswitcher.remote-device-id"),
+           !stored.isEmpty,
+           stored.utf8.count <= 64 {
+            stableRemoteDeviceID = stored
+        } else {
+            let generated = UUID().uuidString
+            UserDefaults.standard.set(generated, forKey: "com.masterswitcher.remote-device-id")
+            stableRemoteDeviceID = generated
+        }
         super.init()
         captureQueue.setSpecific(key: captureQueueKey, value: ())
         transport.onError = { [weak self] error in
@@ -155,9 +241,11 @@ final class RemoteCameraNode: NSObject {
             self.videoOutput?.setSampleBufferDelegate(nil, queue: nil)
             self.captureSession?.stopRunning()
             self.captureSession = nil
+            self.captureDevice = nil
             self.videoOutput = nil
             self.invalidateEncoder()
             self.transport.disconnect()
+            self.stopMicrophone()
         }
         if DispatchQueue.getSpecific(key: captureQueueKey) != nil {
             cleanup()
@@ -173,7 +261,7 @@ final class RemoteCameraNode: NSObject {
     }
 
     func start(pairingCode: String) {
-        guard pairingCode.range(of: #"^\d{6}$"#, options: .regularExpression) != nil else {
+        guard PairingCodeManager.isValid(pairingCode) else {
             report(RemoteCameraNodeError.invalidPairingCode)
             return
         }
@@ -181,9 +269,73 @@ final class RemoteCameraNode: NSObject {
             guard let self, self.state == .stopped else { return }
             self.isStopping = false
             self.pairingCode = pairingCode
-            self.srtPassphrase = Self.srtPassphrase(for: pairingCode)
+            do {
+                self.srtPassphrase = try PairingCodeManager.passphrase(for: pairingCode)
+            } catch {
+                self.report(RemoteCameraNodeError.invalidPairingCode)
+                self.setState(.stopped)
+                return
+            }
             self.setState(.requestingPermission)
             self.requestCameraPermission()
+        }
+    }
+
+    func updateEffects(_ settings: RemoteCameraEffectsSettings) {
+        effects.update(settings)
+    }
+
+    func updateCameraControls(_ controls: RemoteCameraNodeControls) {
+        guard controls.zoom.isFinite,
+              controls.exposureCompensation.isFinite,
+              controls.iso.isFinite,
+              controls.focusPosition.isFinite,
+              controls.shutterDenominator > 0 else {
+            report(RemoteCameraNodeError.cameraConfiguration(
+                "Camera controls must contain finite values and a positive shutter speed."
+            ))
+            return
+        }
+        captureQueue.async { [weak self] in
+            guard let self else { return }
+            self.cameraControls = controls
+            self.applyCameraControls()
+        }
+    }
+
+    func focusOnce(at point: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
+        guard point.x.isFinite, point.y.isFinite else {
+            report(RemoteCameraNodeError.cameraConfiguration(
+                "The focus point must contain finite coordinates."
+            ))
+            return
+        }
+        captureQueue.async { [weak self] in
+            guard let self, let device = self.captureDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                let point = CGPoint(x: min(max(point.x, 0), 1),
+                                    y: min(max(point.y, 0), 1))
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = point
+                }
+                if device.isFocusModeSupported(.autoFocus) {
+                    device.focusMode = .autoFocus
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = point
+                    if !self.cameraControls.manualExposureEnabled,
+                       !self.cameraControls.exposureLocked,
+                       device.isExposureModeSupported(.continuousAutoExposure) {
+                        device.exposureMode = .continuousAutoExposure
+                    }
+                }
+                device.unlockForConfiguration()
+            } catch {
+                self.report(RemoteCameraNodeError.cameraConfiguration(
+                    "Unable to focus the camera: \(error.localizedDescription)"
+                ))
+            }
         }
     }
 
@@ -197,15 +349,13 @@ final class RemoteCameraNode: NSObject {
                 self.browser = nil
                 self.services.removeAll()
             }
-
-            func updateEffects(_ settings: RemoteCameraEffectsSettings) {
-                effects.update(settings)
-            }
             self.captureSession?.stopRunning()
             self.captureSession = nil
+            self.captureDevice = nil
             self.videoOutput = nil
             self.invalidateEncoder()
             self.transport.disconnect()
+            self.stopMicrophone()
             self.setState(.stopped)
         }
     }
@@ -275,6 +425,16 @@ final class RemoteCameraNode: NSObject {
                 device.automaticallyEnablesLowLightBoostWhenAvailable = true
             }
             device.unlockForConfiguration()
+            captureDevice = device
+            let capabilities = cameraCapabilities(for: device)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.delegate?.remoteCameraNode(
+                    self,
+                    didUpdateCameraCapabilities: capabilities
+                )
+            }
+            applyCameraControls()
 
             let session = AVCaptureSession()
             session.beginConfiguration()
@@ -307,10 +467,12 @@ final class RemoteCameraNode: NSObject {
             guard session.isRunning else {
                 throw RemoteCameraNodeError.captureSession("The capture session did not start.")
             }
+            self.startMicrophone()
             return true
         } catch let error as RemoteCameraNodeError {
             captureSession?.stopRunning()
             captureSession = nil
+            captureDevice = nil
             videoOutput = nil
             invalidateEncoder()
             report(error)
@@ -319,11 +481,128 @@ final class RemoteCameraNode: NSObject {
         } catch {
             captureSession?.stopRunning()
             captureSession = nil
+            captureDevice = nil
             videoOutput = nil
             invalidateEncoder()
             report(RemoteCameraNodeError.cameraConfiguration(error.localizedDescription))
             setState(.stopped)
             return false
+        }
+    }
+
+    private func cameraCapabilities(for device: AVCaptureDevice) -> RemoteCameraNodeCapabilities {
+        let format = device.activeFormat
+        let minimumExposure = format.minExposureDuration.seconds
+        let maximumExposure = min(
+            format.maxExposureDuration.seconds,
+            1.0 / 30.0
+        )
+        let shutters = device.isExposureModeSupported(.custom)
+            ? [30, 50, 60, 100, 120, 250, 500].filter { denominator in
+                let duration = 1.0 / Double(denominator)
+                return duration >= minimumExposure && duration <= maximumExposure
+            }
+            : []
+        return RemoteCameraNodeCapabilities(
+            deviceID: device.uniqueID,
+            deviceName: device.localizedName,
+            isoRange: Float(format.minISO)...Float(format.maxISO),
+            shutterDenominators: shutters,
+            exposureCompensationRange: device.minExposureTargetBias...device.maxExposureTargetBias,
+            zoomRange: Float(device.minAvailableVideoZoomFactor)...Float(device.maxAvailableVideoZoomFactor),
+            manualFocusAvailable: device.isFocusModeSupported(.locked),
+            manualWhiteBalanceAvailable: device.isWhiteBalanceModeSupported(.locked),
+            focusLockAvailable: device.isFocusModeSupported(.locked),
+            exposureLockAvailable: device.isExposureModeSupported(.locked)
+        )
+    }
+
+    private func applyCameraControls() {
+        guard let device = captureDevice else { return }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            let zoom = min(
+                max(CGFloat(cameraControls.zoom), device.minAvailableVideoZoomFactor),
+                device.maxAvailableVideoZoomFactor
+            )
+            device.videoZoomFactor = zoom
+
+            if cameraControls.manualExposureEnabled,
+               device.isExposureModeSupported(.custom) {
+                let capabilities = cameraCapabilities(for: device)
+                guard !capabilities.shutterDenominators.isEmpty else {
+                    throw RemoteCameraNodeError.cameraConfiguration(
+                        "Manual shutter speeds are unavailable for this camera format."
+                    )
+                }
+                let iso = min(
+                    max(cameraControls.iso, capabilities.isoRange.lowerBound),
+                    capabilities.isoRange.upperBound
+                )
+                let shutter = capabilities.shutterDenominators.min {
+                    abs($0 - cameraControls.shutterDenominator)
+                        < abs($1 - cameraControls.shutterDenominator)
+                } ?? cameraControls.shutterDenominator
+                cameraControls.iso = iso
+                cameraControls.shutterDenominator = shutter
+                device.exposureMode = .custom
+                device.setExposureModeCustom(
+                    duration: CMTime(value: 1_000_000_000 / Int64(shutter),
+                                     timescale: 1_000_000_000),
+                    iso: iso
+                )
+            } else {
+                let range = device.minExposureTargetBias...device.maxExposureTargetBias
+                device.setExposureTargetBias(
+                    min(max(cameraControls.exposureCompensation, range.lowerBound),
+                        range.upperBound)
+                )
+                if cameraControls.exposureLocked,
+                   device.isExposureModeSupported(.locked) {
+                    device.exposureMode = .locked
+                } else if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+            }
+
+            if cameraControls.manualFocusEnabled,
+               device.isFocusModeSupported(.locked) {
+                let position = min(max(cameraControls.focusPosition, 0), 1)
+                device.setFocusModeLocked(lensPosition: position, completionHandler: nil)
+                cameraControls.focusPosition = position
+            } else if cameraControls.focusLocked,
+                      device.isFocusModeSupported(.locked) {
+                device.focusMode = .locked
+            } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+
+            let whiteBalanceKelvin = cameraControls.whiteBalancePreset.temperature
+                ?? cameraControls.whiteBalanceKelvin
+            if cameraControls.whiteBalancePreset != .auto,
+               device.isWhiteBalanceModeSupported(.locked) {
+                let kelvin = min(max(whiteBalanceKelvin, 2000), 10000)
+                let temperature = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                    temperature: Float(kelvin),
+                    tint: 0
+                )
+                let gains = device.deviceWhiteBalanceGains(for: temperature)
+                let maximumGain = device.maxWhiteBalanceGain
+                device.setWhiteBalanceModeLocked(
+                    with: AVCaptureWhiteBalanceGains(
+                        redGain: min(max(gains.redGain, 1), maximumGain),
+                        greenGain: min(max(gains.greenGain, 1), maximumGain),
+                        blueGain: min(max(gains.blueGain, 1), maximumGain)
+                    ),
+                    completionHandler: nil
+                )
+                cameraControls.whiteBalanceKelvin = kelvin
+            } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                device.whiteBalanceMode = .continuousAutoWhiteBalance
+            }
+        } catch {
+            report(RemoteCameraNodeError.cameraConfiguration(error.localizedDescription))
         }
     }
 
@@ -395,6 +674,100 @@ final class RemoteCameraNode: NSObject {
         compressionSession = session
         compressionCallbackContext = callbackPointer
         callbackContextTransferred = true
+    }
+
+    private func startMicrophone() {
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted:
+            configureMicrophone()
+        case .denied, .undetermined:
+            AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+                guard granted else { return }
+                self?.captureQueue.async {
+                    self?.configureMicrophone()
+                }
+            }
+        @unknown default:
+            return
+        }
+    }
+
+    private func configureMicrophone() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord,
+                                    mode: .videoChat,
+                                    options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setPreferredSampleRate(48_000)
+            try session.setPreferredIOBufferDuration(10 / 1_000)
+            try session.setActive(true)
+
+            let input = audioEngine.inputNode
+            let inputFormat = input.outputFormat(forBus: 0)
+            guard let targetFormat = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 48_000,
+                channels: 2,
+                interleaved: false
+            ) else { return }
+            guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
+                return
+            }
+
+            input.installTap(onBus: 0, bufferSize: 480, format: inputFormat) { [weak self] buffer, _ in
+                guard let self else { return }
+                guard let output = AVAudioPCMBuffer(
+                    pcmFormat: targetFormat,
+                    frameCapacity: AVAudioFrameCount(960)
+                ) else { return }
+                var error: NSError?
+                var supplied = false
+                converter.convert(to: output, error: &error) { _, status in
+                    guard !supplied else {
+                        status.pointee = .noDataNow
+                        return nil
+                    }
+                    supplied = true
+                    status.pointee = .haveData
+                    return buffer
+                }
+                guard error == nil,
+                      let left = output.floatChannelData?[0],
+                      let right = output.floatChannelData?[1] else { return }
+                self.audioQueue.async {
+                    let frames = Int(output.frameLength)
+                    for index in 0..<frames {
+                        let leftSample = Int16(max(-1, min(1, left[index])) * 32767)
+                        let rightSample = Int16(max(-1, min(1, right[index])) * 32767)
+                        self.accumulatedPcm.append(leftSample)
+                        self.accumulatedPcm.append(rightSample)
+                    }
+                    while self.accumulatedPcm.count >= 1920 {
+                        var pcm = Data()
+                        pcm.reserveCapacity(3840)
+                        for index in 0..<1920 {
+                            var littleEndian = self.accumulatedPcm[index].littleEndian
+                            withUnsafeBytes(of: &littleEndian) { pcm.append(contentsOf: $0) }
+                        }
+                        self.accumulatedPcm.removeFirst(1920)
+                        self.audioPresentationTimeUs &+= 20_000
+                        self.transport.sendAudio(pcm,
+                                                 presentationTimeUs: self.audioPresentationTimeUs)
+                    }
+                }
+            }
+            try audioEngine.start()
+        } catch {
+            report(RemoteCameraNodeError.captureSession("Unable to start camera microphone audio."))
+        }
+    }
+
+    private func stopMicrophone() {
+        audioEngine.inputNode.removeTap(onBus: 0)
+        audioEngine.stop()
+        accumulatedPcm.removeAll(keepingCapacity: false)
+        try? AVAudioSession.sharedInstance().setActive(false,
+                                                       options: .notifyOthersOnDeactivation)
     }
 
     private func beginBonjourSearch() {
@@ -564,11 +937,6 @@ final class RemoteCameraNode: NSObject {
         )
     }
 
-    private static func srtPassphrase(for pairingCode: String) -> String {
-        let digest = SHA256.hash(data: Data("SMSTUDIO-SRT-v1:\(pairingCode)".utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
-    }
-
     private func resolvedAddress(for service: NetService) -> String? {
         guard let addresses = service.addresses else { return nil }
         for addressData in addresses {
@@ -683,7 +1051,12 @@ extension RemoteCameraNode: NetServiceDelegate {
             passphrase: srtPassphrase
         ) { [weak self] error in
             guard let self, self.state != .stopped else { return }
-            self.setState(error == nil ? .streaming : .searching)
+            if error == nil {
+                self.transport.sendRemoteDeviceID(self.stableRemoteDeviceID)
+                self.setState(.streaming)
+            } else {
+                self.setState(.searching)
+            }
         }
     }
 

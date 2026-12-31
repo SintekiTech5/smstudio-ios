@@ -1,4 +1,11 @@
 name: SMStudio
+packages:
+  HaishinKit:
+    url: https://github.com/HaishinKit/HaishinKit.swift
+    exact: 2.1.2
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exact: 0.9.21
 options:
   bundleIdPrefix: com.masterswitcherhub
   deploymentTarget:
@@ -13,10 +20,38 @@ targets:
       - path: ../RemoteCameraNode.swift
       - path: ../RemoteCameraEffects.swift
       - path: ../SRTTransport.swift
+      - path: ../PairingCodeManager.swift
+      - path: ../MasterVideoConfiguration.swift
+      - path: ../BonjourServiceAdvertiser.swift
+      - path: ../MasterSRTListener.swift
+      - path: ../MasterProductionHub.swift
+      - path: ../SRTMediaProtocol.swift
+      - path: ../RemoteCameraH264Decoder.swift
+      - path: ../RemoteCameraSourceManager.swift
+      - path: ../LocalCameraCapture.swift
+      - path: ../ProgramCompositionPipeline.swift
+      - path: ../MasterProductionAudio.swift
+      - path: ../RNNoiseShim.c
+      - path: ../MasterMediaCaptureManager.swift
+      - path: ../ProgramPublishingManager.swift
+      - path: ../GraphicsAndOperatorFeatures.swift
+      - path: ../GraphicsTemplateArchive.swift
+      - path: ../GraphicsTemplateEditor.swift
+      - path: ../ProgramLayoutEditor.swift
+      - path: ../AccountAndAIFeatures.swift
+      - path: ../PhotographyAndMediaFeatures.swift
+      - path: ../DesktopSRTOutput.swift
+      - path: ../CameraPresetManager.swift
+      - path: ../MediaCatalogManager.swift
+      - path: ../ProductionSettingsManager.swift
       - path: ../SRTTransportShim.c
       - path: ../Assets.xcassets
         buildPhase: resources
+      - path: ../src/en_kjv.json
+        buildPhase: resources
       - path: Vendor/licenses
+        buildPhase: resources
+      - path: licenses/ZIPFoundation-LICENSE.txt
         buildPhase: resources
     settings:
       base:
@@ -35,17 +70,42 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
     dependencies:
+      - package: HaishinKit
+        product: HaishinKit
+      - package: HaishinKit
+        product: RTMPHaishinKit
+      - package: ZIPFoundation
+        product: ZIPFoundation
       - framework: Vendor/libsrt.xcframework
         embed: false
       - framework: Vendor/libssl.xcframework
         embed: false
       - framework: Vendor/libcrypto.xcframework
         embed: false
+      - framework: Vendor/rnnoise.xcframework
+        embed: false
       - sdk: AVFoundation.framework
       - sdk: CoreImage.framework
       - sdk: CoreVideo.framework
       - sdk: VideoToolbox.framework
+      - sdk: Speech.framework
+      - sdk: libsqlite3.tbd
       - sdk: libc++.tbd
+      - sdk: libm.tbd
+  SMStudioTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../iosTests
+    dependencies:
+      - target: SMStudio
+      - package: ZIPFoundation
+        product: ZIPFoundation
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.masterswitcherhub.smstudio.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
 schemes:
   SMStudio:
     build:
@@ -55,3 +115,7 @@ schemes:
       config: Debug
     archive:
       config: Release
+    test:
+      config: Debug
+      targets:
+        - SMStudioTests

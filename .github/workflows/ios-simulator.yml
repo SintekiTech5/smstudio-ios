@@ -16,7 +16,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install cmake xcodegen
 
-      - name: Build encrypted iOS SRT and OpenSSL dependencies
+      - name: Build iOS media dependencies
         shell: bash
         run: bash ios/scripts/build-dependencies.sh
 
@@ -38,6 +38,16 @@ jobs:
           -derivedDataPath "$RUNNER_TEMP/DerivedData"
           CODE_SIGNING_ALLOWED=NO
           build
+
+      - name: Run iOS unit tests
+        run: >-
+          xcodebuild
+          -project ios/SMStudio.xcodeproj
+          -scheme SMStudio
+          -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest'
+          -derivedDataPath "$RUNNER_TEMP/TestDerivedData"
+          CODE_SIGNING_ALLOWED=NO
+          test
 
       - name: Upload simulator app
         uses: actions/upload-artifact@v4

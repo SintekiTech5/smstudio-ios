@@ -181,6 +181,74 @@ final class SRTTransport {
         send(message)
     }
 
+    func sendAudio(
+        _ pcm16Stereo48Khz: Data,
+        presentationTimeUs: UInt64
+    ) {
+        guard pcm16Stereo48Khz.count == 3840 else { return }
+        var message = Data()
+        message.reserveCapacity(13 + pcm16Stereo48Khz.count)
+        message.appendLittleEndian(UInt32(0x4d434155))
+        message.append(2)
+        message.appendLittleEndian(presentationTimeUs)
+        message.append(pcm16Stereo48Khz)
+        send(message)
+    }
+
+    func sendRemoteDeviceID(_ deviceID: String) {
+        let bytes = Data(deviceID.utf8)
+        guard !bytes.isEmpty, bytes.count <= 64 else { return }
+        var message = Data()
+        message.reserveCapacity(6 + bytes.count)
+        message.appendLittleEndian(UInt32(0x4d434155))
+        message.append(6)
+        message.append(UInt8(bytes.count))
+        message.append(bytes)
+        send(message)
+    }
+
+    func sendRawStream(_ bytes: Data) {
+        guard !bytes.isEmpty else { return }
+        pendingLock.lock()
+        guard pendingFrames < maximumPendingFrames else {
+            let shouldReport = !hasReportedBackpressure
+            hasReportedBackpressure = true
+            pendingLock.unlock()
+            if shouldReport { report(SRTTransportError.backpressure) }
+            return
+        }
+        pendingFrames += 1
+        pendingLock.unlock()
+
+        queue.async { [weak self] in
+            guard let self else { return }
+            defer {
+                self.pendingLock.lock()
+                self.pendingFrames -= 1
+                if self.pendingFrames < self.maximumPendingFrames {
+                    self.hasReportedBackpressure = false
+                }
+                self.pendingLock.unlock()
+            }
+            for offset in stride(from: 0, to: bytes.count, by: self.maximumSrtMessageBytes) {
+                let length = min(self.maximumSrtMessageBytes, bytes.count - offset)
+                let chunk = bytes.subdata(in: offset..<(offset + length))
+                let result = chunk.withUnsafeBytes { buffer in
+                    rnc_srt_send(
+                        self.socket,
+                        buffer.bindMemory(to: UInt8.self).baseAddress,
+                        buffer.count
+                    )
+                }
+                guard result == chunk.count else {
+                    self.report(SRTTransportError.send("Desktop SRT raw stream send failed."))
+                    self.closeSocket()
+                    return
+                }
+            }
+        }
+    }
+
     func disconnect() {
         performSynchronously { [weak self] in
             guard let self else { return }
