@@ -228,7 +228,7 @@ private final class MediaWriterSession {
         }
     }
 
-    private func offer(_ makeItem: (UInt64) -> MediaWriteItem) {
+    private func offer(_ makeItem: @escaping (UInt64) -> MediaWriteItem) {
         writerQueue.async { [weak self] in
             guard let self, self.accepting, !self.paused else { return }
             guard self.queuedSamples < self.maximumQueuedSamples else { return }
