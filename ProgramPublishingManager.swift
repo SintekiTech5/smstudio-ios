@@ -490,13 +490,19 @@ final class ProgramPublishingManager: ObservableObject {
 
     func offerVideo(_ sampleBuffer: CMSampleBuffer) {
         #if canImport(HaishinKit) && canImport(RTMPHaishinKit)
-        stream?.append(sampleBuffer)
+        guard let stream else { return }
+        Task {
+            await stream.append(sampleBuffer)
+        }
         #endif
     }
 
     func offerAudio(_ buffer: AVAudioPCMBuffer, when: AVAudioTime) {
         #if canImport(HaishinKit) && canImport(RTMPHaishinKit)
-        stream?.append(buffer, when: when)
+        guard let stream else { return }
+        Task {
+            await stream.append(buffer, when: when)
+        }
         #endif
     }
 
@@ -546,7 +552,7 @@ final class ProgramPublishingManager: ObservableObject {
             let initialBitrate = await MainActor.run { targetVideoBitrate }
             let connection = RTMPConnection(timeout: 10, requestTimeout: 10_000)
             let stream = RTMPStream(connection: connection)
-            try stream.setVideoSettings(
+            try await stream.setVideoSettings(
                 VideoCodecSettings(
                     videoSize: CGSize(width: outputWidth, height: outputHeight),
                     bitRate: initialBitrate,
@@ -554,7 +560,7 @@ final class ProgramPublishingManager: ObservableObject {
                     isHardwareAcceleratedEnabled: true
                 )
             )
-            try stream.setAudioSettings(
+            try await stream.setAudioSettings(
                 AudioCodecSettings(
                     bitRate: 128_000,
                     downmix: true,
@@ -590,7 +596,7 @@ final class ProgramPublishingManager: ObservableObject {
 
     private func observeConnection(_ connection: RTMPConnection) {
         Task { [weak self] in
-            for await status in connection.status {
+            for await status in await connection.status {
                 guard let self else { return }
                 await MainActor.run {
                     let level = status.level
@@ -608,7 +614,7 @@ final class ProgramPublishingManager: ObservableObject {
 
     private func observeStream(_ stream: RTMPStream) {
         Task { [weak self] in
-            for await status in stream.status {
+            for await status in await stream.status {
                 guard let self else { return }
                 await MainActor.run {
                     if status.level == "error" {
@@ -684,9 +690,16 @@ final class ProgramPublishingManager: ObservableObject {
             }
             #if canImport(HaishinKit) && canImport(RTMPHaishinKit)
             if let stream = self.stream {
-                self.currentFPS = stream.currentFPS
-                self.sentBytes = UInt64(stream.info.byteCount)
-                self.updateFrameRateAdaptation()
+                Task { [weak self] in
+                    guard let self else { return }
+                    let fps = await stream.currentFPS
+                    let bytes = await stream.info.byteCount
+                    await MainActor.run {
+                        self.currentFPS = fps
+                        self.sentBytes = UInt64(bytes)
+                        self.updateFrameRateAdaptation()
+                    }
+                }
             }
             #endif
         }
@@ -757,20 +770,27 @@ final class ProgramPublishingManager: ObservableObject {
             currentVideoBitrate = target
             return
         }
-        do {
-            try stream.setVideoSettings(
-                VideoCodecSettings(
-                    videoSize: CGSize(width: outputWidth, height: outputHeight),
-                    bitRate: target,
-                    maxKeyFrameIntervalDuration: 2,
-                    isHardwareAcceleratedEnabled: true
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await stream.setVideoSettings(
+                    VideoCodecSettings(
+                        videoSize: CGSize(width: self.outputWidth, height: self.outputHeight),
+                        bitRate: target,
+                        maxKeyFrameIntervalDuration: 2,
+                        isHardwareAcceleratedEnabled: true
+                    )
                 )
-            )
-            configuredVideoBitrate = target
-            currentVideoBitrate = target
-            errorMessage = nil
-        } catch {
-            errorMessage = "Unable to apply the adaptive streaming bitrate: \(error.localizedDescription)"
+                await MainActor.run {
+                    self.configuredVideoBitrate = target
+                    self.currentVideoBitrate = target
+                    self.errorMessage = nil
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "Unable to apply the adaptive streaming bitrate: \(error.localizedDescription)"
+                }
+            }
         }
         #else
         configuredVideoBitrate = target

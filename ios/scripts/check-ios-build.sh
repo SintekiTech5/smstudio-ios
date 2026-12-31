@@ -35,6 +35,9 @@ check_path "RNNoiseShim.h"
 check_path "MasterMediaCaptureManager.swift"
 check_path "ProgramPublishingManager.swift"
 check_path "GraphicsAndOperatorFeatures.swift"
+check_path "GraphicsTemplateArchive.swift"
+check_path "GraphicsTemplateEditor.swift"
+check_path "ProgramLayoutEditor.swift"
 check_path "AccountAndAIFeatures.swift"
 check_path "PhotographyAndMediaFeatures.swift"
 check_path "DesktopSRTOutput.swift"
@@ -67,7 +70,6 @@ check_path "ios/Vendor/include/rnnoise.h"
 check_path "ios/Vendor/licenses/OpenSSL-LICENSE.txt"
 check_path "ios/Vendor/licenses/libsrt-LICENSE.txt"
 check_path "ios/Vendor/licenses/RNNOISE-LICENSE.txt"
-check_path "ios/Vendor/licenses/HaishinKit-LICENSE.txt"
 
 if [[ "$missing" -ne 0 ]]; then
   echo "Run the iOS dependency build script before generating or checking the Xcode project:" >&2

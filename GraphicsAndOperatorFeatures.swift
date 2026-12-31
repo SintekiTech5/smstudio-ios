@@ -998,11 +998,17 @@ final class KjvBibleRepository {
     }
 
     private func load() {
-        let urls = [
+        var urls = Bundle.allBundles.compactMap {
+            $0.url(forResource: "en_kjv", withExtension: "json")
+        }
+        urls.append(contentsOf: Bundle.allFrameworks.compactMap {
+            $0.url(forResource: "en_kjv", withExtension: "json")
+        })
+        urls.append(contentsOf: [
             Bundle.main.url(forResource: "en_kjv", withExtension: "json"),
             URL(fileURLWithPath: Bundle.main.bundlePath)
                 .appendingPathComponent("../src/en_kjv.json")
-        ]
+        ].compactMap { $0 })
         for url in urls.compactMap({ $0 }) {
             if let data = try? Data(contentsOf: url),
                let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
