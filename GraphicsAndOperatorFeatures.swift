@@ -654,7 +654,7 @@ final class GraphicsTemplateManager: ObservableObject {
         imageAssets = assetStore.assets()
         library.removeAll { !$0.id.hasPrefix("builtin:") }
         activeTemplates.removeAll { !$0.id.hasPrefix("builtin:") }
-        favoriteTemplateIDs.removeAll { id in !id.hasPrefix("builtin:") }
+        favoriteTemplateIDs = Set(favoriteTemplateIDs.filter { $0.hasPrefix("builtin:") })
         imported.forEach(appendImportedTemplate)
         saveUserTemplates()
         saveFavorites()

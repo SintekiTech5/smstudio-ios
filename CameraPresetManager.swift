@@ -128,7 +128,7 @@ final class CameraPresetManager: ObservableObject {
         } else {
             camera.setWhiteBalanceKelvin(preset.whiteBalanceKelvin)
         }
-        camera.setZoom(preset.zoom)
+        camera.setZoom(CGFloat(preset.zoom))
         if preset.manualExposureEnabled == false {
             camera.setAutomaticExposure()
             camera.setExposureCompensation(preset.exposureCompensation)

@@ -471,7 +471,7 @@ final class LocalCameraCapture: NSObject, ObservableObject {
                     )
                     let gains = device.deviceWhiteBalanceGains(for: temperature)
                     let maxGain = device.maxWhiteBalanceGain
-                    let clamped = AVCaptureWhiteBalanceGains(
+                    let clamped = AVCaptureDevice.WhiteBalanceGains(
                         redGain: min(max(gains.redGain, 1), maxGain),
                         greenGain: min(max(gains.greenGain, 1), maxGain),
                         blueGain: min(max(gains.blueGain, 1), maxGain)
@@ -546,7 +546,10 @@ final class LocalCameraCapture: NSObject, ObservableObject {
         }
     }
 
-    private func configure(position: AVCaptureDevice.Position? = nil) {
+    private func configure(
+        position: AVCaptureDevice.Position? = nil,
+        deviceIdentifier: String? = nil
+    ) {
         guard !stopping else { return }
         DispatchQueue.main.async {
             self.status = .starting

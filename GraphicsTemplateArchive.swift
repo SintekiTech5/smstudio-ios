@@ -340,8 +340,7 @@ enum GraphicsTemplateArchive {
     static func archiveFormat(at url: URL) throws -> String {
         try validateArchiveSize(url)
         let archive = try Archive(url: url, accessMode: .read)
-        guard let entry = archive.first,
-              entry.path == manifestPath,
+        guard let entry = archive.first(where: { $0.path == manifestPath }),
               entry.type == .file,
               entry.uncompressedSize <= UInt64(GraphicsTemplateAssetStore.maximumManifestBytes) else {
             throw GraphicsTemplateAssetStore.archiveError("The template archive manifest is missing or too large.")

@@ -199,8 +199,8 @@ final class DesktopSRTOutput: NSObject, ObservableObject, NetServiceBrowserDeleg
         let callbackPointer = Unmanaged.passRetained(context).toOpaque()
         let createStatus = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
-            width: Self.videoWidth,
-            height: Self.videoHeight,
+            width: Int32(Self.videoWidth),
+            height: Int32(Self.videoHeight),
             codecType: kCMVideoCodecType_H264,
             encoderSpecification: [
                 kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true

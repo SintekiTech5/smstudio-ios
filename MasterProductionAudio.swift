@@ -316,13 +316,17 @@ private final class StereoBiquad {
         frequency: 1_000, q: 1, gainDb: 0, sampleRate: 48_000
     )
 
+    func configure(_ coefficients: BiquadCoefficients) {
+        self.coefficients = coefficients
+    }
+
     func configure(frequency: Float, q: Float, gainDb: Float, sampleRate: Float) {
-        coefficients = .peaking(
+        configure(.peaking(
             frequency: frequency,
             q: q,
             gainDb: gainDb,
             sampleRate: sampleRate
-        )
+        ))
     }
 
     func process(left leftSample: Float, right rightSample: Float) -> (Float, Float) {
@@ -771,7 +775,7 @@ final class SharedProgramAudioOutput: ObservableObject {
                 dataBuffer: blockBuffer,
                 dataReady: true,
                 makeDataReadyCallback: nil,
-                makeDataReadyRefcon: nil,
+                refcon: nil,
                 formatDescription: formatDescription,
                 sampleCount: 480,
                 sampleTimingEntryCount: 1,
@@ -829,11 +833,11 @@ final class SharedProgramAudioOutput: ObservableObject {
             pendingEncoderSamples.removeFirst(pendingEncoderSamples.count)
         }
 
-        guard let packet = AVAudioCompressedBuffer(
+        let packet = AVAudioCompressedBuffer(
             format: outputFormat,
             packetCapacity: 1,
             maximumPacketSize: 1_024
-        ) else { return }
+        )
         var converterError: NSError?
         var supplied = false
         converter.convert(to: packet, error: &converterError) { _, status in
