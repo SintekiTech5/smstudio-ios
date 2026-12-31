@@ -2,10 +2,10 @@ name: SMStudio
 packages:
   HaishinKit:
     url: https://github.com/HaishinKit/HaishinKit.swift
-    exact: 2.1.2
+    exactVersion: 2.1.2
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation.git
-    exact: 0.9.21
+    exactVersion: 0.9.21
 options:
   bundleIdPrefix: com.masterswitcherhub
   deploymentTarget:
