@@ -197,14 +197,20 @@ final class DesktopSRTOutput: NSObject, ObservableObject, NetServiceBrowserDeleg
         var session: VTCompressionSession?
         let context = DesktopEncoderCallbackContext(output: self)
         let callbackPointer = Unmanaged.passRetained(context).toOpaque()
+        let encoderSpecification: CFDictionary?
+        if #available(iOS 17.4, *) {
+            encoderSpecification = [
+                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
+            ] as CFDictionary
+        } else {
+            encoderSpecification = nil
+        }
         let createStatus = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: Int32(Self.videoWidth),
             height: Int32(Self.videoHeight),
             codecType: kCMVideoCodecType_H264,
-            encoderSpecification: [
-                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
-            ] as CFDictionary,
+            encoderSpecification: encoderSpecification,
             imageBufferAttributes: attributes as CFDictionary,
             compressedDataAllocator: nil,
             outputCallback: desktopEncoderCallback,
