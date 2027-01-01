@@ -6,6 +6,8 @@
     <string>SM Studio</string>
     <key>CFBundleDisplayName</key>
     <string>SM Studio</string>
+    <key>UIRequiresFullScreen</key>
+    <true/>
     <key>NSCameraUsageDescription</key>
     <string>The camera captures and streams 1080p video to the local multicamera receiver.</string>
     <key>NSLocalNetworkUsageDescription</key>

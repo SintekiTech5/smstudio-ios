@@ -119,6 +119,7 @@ private struct ProductionLauncherView: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(.stack)
+        .statusBarHidden()
         .preferredColorScheme(.dark)
     }
 
