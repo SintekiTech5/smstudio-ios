@@ -16,36 +16,365 @@ struct MultiCameraProductionApp: App {
 private struct ProductionLauncherView: View {
     var body: some View {
         NavigationView {
-            VStack(spacing: 20) {
-                Spacer()
-                Image("AppLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 180, height: 180)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .accessibilityLabel("Multi-Camera Live Production logo")
-                Text("Multi-Camera Live Production")
-                    .font(.largeTitle.bold())
-                    .multilineTextAlignment(.center)
-                Text("Choose the role for this device.")
-                    .foregroundColor(.secondary)
-                NavigationLink(destination: IOSHubRoleView()) {
-                    Label("Master Production Hub", systemImage: "rectangle.3.group")
-                        .frame(maxWidth: .infinity)
+            ScrollView {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        Image("AppLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .accessibilityLabel("SMSTUDIO logo")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("SMSTUDIO")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(StudioLaunchPalette.text)
+                            Text("Your Studio. Everywhere.")
+                                .font(.system(size: 10))
+                                .foregroundColor(StudioLaunchPalette.muted)
+                        }
+                        Spacer()
+                        NavigationLink(destination: IOSStudioSettingsView()) {
+                            Text("Settings")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(StudioLaunchPalette.text)
+                                .frame(width: 86, height: 42)
+                                .background(StudioLaunchPalette.panel)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(StudioLaunchPalette.border, lineWidth: 1)
+                                )
+                        }
+                    }
+                    .padding(.top, 12)
+                    .padding(.bottom, 30)
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("MOBILE PRODUCTION WORKSPACE")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(1.2)
+                            .foregroundColor(StudioLaunchPalette.muted)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(StudioLaunchPalette.panel)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(StudioLaunchPalette.border, lineWidth: 1))
+                            .padding(.bottom, 18)
+
+                        Text("Start your\nproduction")
+                            .font(.system(size: 32, weight: .bold))
+                            .foregroundColor(StudioLaunchPalette.text)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Choose how you want to join. Your production space is ready when you are.")
+                            .font(.system(size: 14))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                            .padding(.top, 12)
+                            .padding(.bottom, 24)
+
+                        launchLink(
+                            title: "Master Production",
+                            subtitle: "Control the production",
+                            symbol: "rectangle.3.group",
+                            destination: IOSHubRoleView(),
+                            fill: StudioLaunchPalette.blue,
+                            border: StudioLaunchPalette.blue
+                        )
+                        launchLink(
+                            title: "Remote Camera",
+                            subtitle: "Join as a camera source",
+                            symbol: "video",
+                            destination: RemoteCameraNodeView()
+                        )
+                        .padding(.top, 10)
+                        launchLink(
+                            title: "Photography",
+                            subtitle: "Capture and design event photos",
+                            symbol: "camera",
+                            destination: IOSPhotographyView(),
+                            fill: StudioLaunchPalette.photography,
+                            border: StudioLaunchPalette.photography
+                        )
+                        .padding(.top, 10)
+
+                        Text("Preview and switch paired camera feeds, create branded event photos, or start production to record and stream your program.")
+                            .font(.system(size: 11))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                            .padding(.top, 20)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Spacer(minLength: 28)
+                    Text("SMSTUDIO  ·  MULTI-CAMERA STUDIO")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(0.8)
+                        .foregroundColor(StudioLaunchPalette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 14)
+                        .padding(.bottom, 12)
                 }
-                .buttonStyle(.borderedProminent)
-                NavigationLink(destination: RemoteCameraNodeView()) {
-                    Label("Remote Camera Node", systemImage: "video")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                Spacer()
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 22)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .navigationTitle("Home")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(StudioLaunchPalette.background.ignoresSafeArea())
+            .navigationBarHidden(true)
         }
         .navigationViewStyle(.stack)
+        .preferredColorScheme(.dark)
+    }
+
+    private func launchLink<Destination: View>(
+        title: String,
+        subtitle: String,
+        symbol: String,
+        destination: Destination,
+        fill: Color = StudioLaunchPalette.panel,
+        border: Color = StudioLaunchPalette.border
+    ) -> some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .opacity(0.82)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .opacity(0.7)
+            }
+            .foregroundColor(StudioLaunchPalette.text)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .background(fill)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private enum StudioLaunchPalette {
+    static let background = Color(red: 0.031, green: 0.043, blue: 0.071)
+    static let panel = Color(red: 0.082, green: 0.106, blue: 0.153)
+    static let border = Color(red: 0.161, green: 0.196, blue: 0.267)
+    static let text = Color(red: 0.961, green: 0.969, blue: 0.984)
+    static let muted = Color(red: 0.604, green: 0.651, blue: 0.722)
+    static let blue = Color(red: 0.141, green: 0.388, blue: 0.922)
+    static let cyan = Color(red: 0.412, green: 0.714, blue: 1)
+    static let photography = Color(red: 0.298, green: 0.506, blue: 0.596)
+}
+
+private struct IOSStudioSettingsView: View {
+    @StateObject private var accountManager = StudioAccountManager()
+    @State private var loginEmail = ""
+    @State private var loginPassword = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                GroupBox("About SMSTUDIO") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Sinteki Multicam Studio")
+                            .font(.headline)
+                        Text("Built for live production and remote cameras.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                GroupBox("Account and subscription") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(accountManager.status)
+                            .font(.headline)
+                        if let email = accountManager.account?.email {
+                            Text(email).foregroundColor(.secondary)
+                            Text(accountManager.entitlements.hasPremium
+                                 ? "Premium or trial active"
+                                 : "Free account")
+                                .font(.caption)
+                            Button("Refresh account status") {
+                                accountManager.refreshSession()
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Sign out", role: .destructive) {
+                                accountManager.logout()
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            TextField("Email", text: $loginEmail)
+                                .textContentType(.emailAddress)
+                                .keyboardType(.emailAddress)
+                                .textFieldStyle(.roundedBorder)
+                            SecureField("Password", text: $loginPassword)
+                                .textContentType(.password)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Sign in") {
+                                accountManager.login(email: loginEmail, password: loginPassword)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button("Load subscription options") {
+                            accountManager.loadPlans()
+                        }
+                        .buttonStyle(.bordered)
+                        ForEach(accountManager.plans) { plan in
+                            HStack {
+                                Text(plan.name).font(.caption)
+                                Spacer()
+                                Button("Subscribe") {
+                                    accountManager.createCheckout(plan: plan) { url in
+                                        guard let url else { return }
+                                        UIApplication.shared.open(url, options: [:]) { opened in
+                                            if !opened {
+                                                accountManager.checkoutLaunchFailed(
+                                                    "Unable to open the secure checkout page."
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(accountManager.checkoutPending)
+                            }
+                        }
+                        if let error = accountManager.errorMessage {
+                            Text(error).font(.caption).foregroundColor(.red)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
+        .background(StudioLaunchPalette.background.ignoresSafeArea())
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { accountManager.restoreSession() }
+    }
+}
+
+private struct IOSPhotographyView: View {
+    @StateObject private var accountManager: StudioAccountManager
+    @StateObject private var photographyManager: PhotographyManager
+
+    init() {
+        let accountManager = StudioAccountManager()
+        let photographyManager = PhotographyManager()
+        photographyManager.hasPremiumProvider = { [weak accountManager] in
+            accountManager?.entitlements.hasPremium ?? false
+        }
+        _accountManager = StateObject(wrappedValue: accountManager)
+        _photographyManager = StateObject(wrappedValue: photographyManager)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Capture and design branded event photos.")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+
+                if accountManager.entitlements.hasPremium {
+                    GroupBox("Camera") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(photographyManager.status)
+                                .font(.headline)
+                            Picker("Photo filter", selection: $photographyManager.selectedFilter) {
+                                ForEach(PhotographyFilter.allCases) { filter in
+                                    Text(filter.title).tag(filter)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            HStack(spacing: 10) {
+                                Button("Start camera") { photographyManager.start() }
+                                    .buttonStyle(.borderedProminent)
+                                Button("Switch") { photographyManager.switchCamera() }
+                                    .buttonStyle(.bordered)
+                            }
+                            HStack(spacing: 10) {
+                                Button("Capture") { photographyManager.capture() }
+                                    .buttonStyle(.borderedProminent)
+                                Button("Stop") { photographyManager.stop() }
+                                    .buttonStyle(.bordered)
+                            }
+                            if let error = photographyManager.errorMessage {
+                                Text(error).font(.caption).foregroundColor(.red)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    GroupBox("Photo template") {
+                        PhotographyTemplateEditor(manager: photographyManager)
+                    }
+
+                    GroupBox("Recent photos") {
+                        if photographyManager.items.isEmpty {
+                            Text("Captured photos will appear here.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            ForEach(photographyManager.items.prefix(24)) { item in
+                                HStack(spacing: 10) {
+                                    if let image = UIImage(contentsOfFile: item.url.path) {
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 64, height: 64)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    }
+                                    Text(item.url.lastPathComponent)
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        photographyManager.delete(item)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .accessibilityLabel("Delete \(item.url.lastPathComponent)")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    GroupBox("Premium feature") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Photography is available to Premium users.")
+                            NavigationLink(destination: IOSStudioSettingsView()) {
+                                Label("View premium options", systemImage: "star")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .background(StudioLaunchPalette.background.ignoresSafeArea())
+        .navigationTitle("Photography")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            accountManager.restoreSession()
+            photographyManager.refresh()
+        }
+        .onDisappear { photographyManager.stop() }
     }
 }
 
@@ -208,15 +537,44 @@ private struct AudioChannelEffectsControls: View {
     }
 }
 
+private enum MasterConsolePanel: String, Identifiable {
+    case camera
+    case audio
+    case publishing
+    case graphics
+    case bible
+    case recording
+    case settings
+    case all
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .camera: return "Camera controls"
+        case .audio: return "Production audio"
+        case .publishing: return "Streaming destinations"
+        case .graphics: return "Program graphics"
+        case .bible: return "Bible overlay"
+        case .recording: return "Recordings and clips"
+        case .settings: return "Capture settings"
+        case .all: return "Master controls"
+        }
+    }
+}
+
 private struct IOSHubRoleView: View {
     private static let eqBandLabels = [
         "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz",
         "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"
     ]
     @StateObject private var hub = MasterProductionHub()
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var playbackItem: MasterMediaItem?
     @State private var mediaItemToRename: MasterMediaItem?
+    @State private var activeConsolePanel: MasterConsolePanel?
+    @State private var performanceVisible = false
     @ObservedObject private var cameraManager: RemoteCameraSourceManager
     @ObservedObject private var localCamera: LocalCameraCapture
     @ObservedObject private var compositionPipeline: ProgramCompositionPipeline
@@ -463,95 +821,743 @@ private struct IOSHubRoleView: View {
     }
 
     private var dashboardLayout: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                Image("AppLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 112, height: 112)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .accessibilityLabel("SM Studio logo")
+            GeometryReader { geometry in
+                let isPortrait = geometry.size.height > geometry.size.width
+                let consoleWidth = isPortrait ? geometry.size.height : geometry.size.width
+                let consoleHeight = isPortrait ? geometry.size.width : geometry.size.height
 
-                Text("Master Production Hub")
-                    .font(.title2.bold())
-
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 12, height: 12)
-                        .accessibilityHidden(true)
-                    Text(hub.status.title)
-                        .font(.headline)
-                    Spacer()
-                }
-                .padding()
-                .background(Color(.secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Hub status: \(hub.status.title)")
-
-                cameraPairingSection
-                connectionsSection
-                productionAudioSection
-                programPublishingSection
-                graphicsAndTemplatesSection
-                bibleOverlaySection
-                programTransitionsSection
-                cameraAutopilotSection
-                recordingAndClipsSection
-                accountAndSubscriptionSection
-                aiAssistantSection
-                photographySection
-                backgroundMusicSection
-                productionSettingsSection
-                mediaLibrarySection
-                localCameraSection
-                programOutputSection
-                remoteCameraPreviewsSection
-
-                if let error = hub.errorMessage {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundColor(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel("Hub error: \(error)")
-                }
-
-                Button(hub.pairingCode == nil ? "Start Hub" : "Stop Hub") {
-                    if hub.pairingCode == nil {
-                        hub.start()
-                    } else {
-                        hub.stop()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(hub.pairingCode == nil ? .accentColor : .red)
-                .frame(maxWidth: .infinity)
-                .disabled(hub.status == .stopping)
-
-                if hub.status == .failed || hub.status == .retrying {
-                    Button("Retry Hub Connection") {
-                        hub.retry()
-                    }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-                    .disabled(hub.status == .retrying)
-                }
-
-                NavigationLink(destination: RemoteCameraNodeView()) {
-                    Label("Open Remote Camera Node", systemImage: "video")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
+                productionConsole
+                    .frame(width: consoleWidth, height: consoleHeight)
+                    .rotationEffect(.degrees(isPortrait ? 90 : 0))
+                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
             }
-            .padding(24)
-        }
+            .background(StudioLaunchPalette.background)
+            .ignoresSafeArea()
+            .preferredColorScheme(.dark)
     }
 
-    private func dashboardLifecycle<V: View>(_ view: V) -> some View {
+    private var productionConsole: some View {
+            GeometryReader { geometry in
+                ZStack {
+                    ProgramOutputPreviewRepresentable(
+                        previewView: compositionPipeline.outputPreviewView
+                    )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .background(Color.black)
+
+                    if localCamera.status != .running && cameraManager.sources.isEmpty {
+                        VStack(spacing: 8) {
+Image(systemName: "video.slash")
+              .font(.system(size: 28))
+            Text(
+              hub.pairingCode == nil
+                ? "Start production to connect cameras."
+                : "Waiting for camera sources."
+            )
+            .font(.system(size: 13, weight: .medium))
+          }
+          .foregroundColor(StudioLaunchPalette.muted)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .padding(.trailing, 218)
+          .padding(.bottom, 210)
+          .allowsHitTesting(false)
+        }
+
+        VStack {
+          consoleTopBar
+          Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 4)
+        .padding(.top, 12)
+
+        consoleCameraStrip
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+          .padding(.leading, 4)
+          .padding(
+            .bottom,
+            compositionPipeline.programTransitionEnabled ? 124 : 56
+          )
+
+        consoleTransitionPanel
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+          .padding(.leading, 4)
+          .padding(.trailing, 218)
+          .padding(.bottom, 8)
+
+        HStack(spacing: 0) {
+          Spacer(minLength: 0)
+          consoleMasterPanel
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .padding(.top, 58)
+        .padding(.trailing, 16)
+        .padding(.bottom, 84)
+
+        VStack {
+          Spacer(minLength: 0)
+          consoleQuickControls
+            .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.trailing, 16)
+
+        if performanceVisible {
+          consolePerformancePanel
+            .frame(maxWidth: 300, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, 58)
+            .padding(.leading, 10)
+            .allowsHitTesting(false)
+        }
+
+        consoleAudioStatus
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+          .padding(.leading, 8)
+          .padding(.bottom, 270)
+
+        if let error = hub.errorMessage {
+          Text(error)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(.white)
+            .padding(8)
+            .background(Color.red.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, 58)
+            .padding(.leading, 10)
+        }
+      }
+      .background(StudioLaunchPalette.background)
+      .clipped()
+    }
+  }
+
+  private var consoleTopBar: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 5) {
+        HStack(spacing: 5) {
+          Circle()
+            .fill(hub.pairingCode == nil ? Color.orange : Color.green)
+            .frame(width: 7, height: 7)
+          Text(hub.pairingCode == nil ? "STANDBY" : "ACTIVE")
+            .font(.system(size: 9, weight: .bold))
+          Text("|")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundColor(StudioLaunchPalette.muted)
+          Text(selectedProgramCameraTitle)
+            .font(.system(size: 9, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+          if mediaCaptureManager.isRecording {
+            Text("REC \(formattedElapsed(mediaCaptureManager.recordingElapsedSeconds))")
+              .font(.system(size: 9, weight: .bold, design: .monospaced))
+              .foregroundColor(.red)
+          }
+          if mediaCaptureManager.isClipRecording {
+            Text("CLIP \(formattedElapsed(mediaCaptureManager.clipElapsedSeconds))")
+              .font(.system(size: 8, weight: .bold, design: .monospaced))
+              .foregroundColor(.red)
+          }
+        }
+        .foregroundColor(StudioLaunchPalette.text)
+        .padding(.horizontal, 8)
+        .frame(height: 36)
+        .background(Color.black.opacity(0.9))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(StudioLaunchPalette.border))
+
+        consoleActionButton(
+          mediaCaptureManager.isRecording ? "STOP REC" : "REC",
+          fill: mediaCaptureManager.isRecording ? .red : StudioLaunchPalette.panel
+        ) {
+          if mediaCaptureManager.isRecording
+            || mediaCaptureManager.recordingStatus == .initializing
+          {
+            mediaCaptureManager.stopRecording()
+          } else {
+            mediaCaptureManager.startRecording()
+          }
+        }
+        .disabled(mediaCaptureManager.recordingStatus == .finalizing)
+
+        if mediaCaptureManager.isRecording {
+          consoleActionButton(
+            mediaCaptureManager.recordingStatus == .paused ? "RESUME" : "PAUSE"
+          ) {
+            mediaCaptureManager.setRecordingPaused(
+              mediaCaptureManager.recordingStatus != .paused
+            )
+          }
+        }
+
+        consoleActionButton(
+          mediaCaptureManager.isClipRecording ? "STOP CLIP" : "START CLIP",
+          fill: mediaCaptureManager.isClipRecording ? .red : StudioLaunchPalette.panel
+        ) {
+          if mediaCaptureManager.isClipRecording
+            || mediaCaptureManager.clipStatus == .initializing
+          {
+            mediaCaptureManager.stopClip()
+          } else {
+            mediaCaptureManager.startClip()
+          }
+        }
+        .disabled(mediaCaptureManager.clipStatus == .finalizing)
+
+        consoleActionButton("CLIPS") {
+          activeConsolePanel = .recording
+        }
+
+        consoleActionButton(
+          hub.pairingCode == nil ? "START PRODUCTION" : "STOP PRODUCTION",
+          fill: hub.pairingCode == nil ? StudioLaunchPalette.blue : Color.red.opacity(0.85),
+          border: hub.pairingCode == nil ? StudioLaunchPalette.blue : .red
+        ) {
+          if hub.pairingCode == nil {
+            hub.start()
+          } else {
+            hub.stop()
+          }
+        }
+        .disabled(hub.status == .stopping)
+
+        consoleActionButton("FX") {
+          activeConsolePanel = .camera
+        }
+        .frame(width: 48)
+
+        consoleActionButton(
+          performanceVisible ? "PERF ON" : "PERF",
+          fill: performanceVisible ? StudioLaunchPalette.blue : StudioLaunchPalette.panel
+        ) {
+          performanceVisible.toggle()
+        }
+        .frame(width: 54)
+
+        consoleActionButton("GO LIVE", fill: Color(red: 0.12, green: 0.42, blue: 0.25)) {
+          activeConsolePanel = .publishing
+        }
+
+        consoleActionButton("EXIT") {
+          dismiss()
+        }
+        .frame(width: 52)
+      }
+      .padding(.horizontal, 4)
+    }
+    .frame(height: 40)
+    .background(Color.black.opacity(0.76))
+    .clipShape(RoundedRectangle(cornerRadius: 12))
+  }
+
+  private var consoleMasterPanel: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 7) {
+        Text("MASTER CONTROLS")
+          .font(.system(size: 9, weight: .bold))
+          .tracking(0.5)
+          .foregroundColor(StudioLaunchPalette.text)
+          .padding(.horizontal, 4)
+
+        consoleSectionLabel("PAIR REMOTE CAMERA")
+        Text(hub.pairingCode ?? "------")
+          .font(.system(size: 15, weight: .bold, design: .monospaced))
+          .tracking(2)
+          .foregroundColor(StudioLaunchPalette.text)
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 8)
+          .background(Color(red: 0.063, green: 0.063, blue: 0.063))
+          .clipShape(RoundedRectangle(cornerRadius: 8))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8)
+              .stroke(Color(red: 0.204, green: 0.204, blue: 0.204))
+          )
+          .accessibilityLabel(
+            hub.pairingCode.map { "Pairing code \($0)" }
+              ?? "No active pairing code"
+          )
+        Text("Enter the code on the remote phone. Both devices must use the same Wi-Fi.")
+          .font(.system(size: 8))
+          .foregroundColor(StudioLaunchPalette.muted)
+
+        consoleSectionLabel("STREAMING DESTINATIONS")
+        consolePanelButton("Manage destinations", symbol: "dot.radiowaves.left.and.right") {
+          activeConsolePanel = .publishing
+        }
+
+        consoleSectionLabel("PROGRAM")
+        consolePanelButton("Bible overlay", symbol: "text.book.closed") {
+          activeConsolePanel = .bible
+        }
+        consolePanelButton("Graphics and templates", symbol: "rectangle.on.rectangle") {
+          activeConsolePanel = .graphics
+        }
+        consolePanelButton("Capture settings", symbol: "camera.aperture") {
+          activeConsolePanel = .settings
+        }
+
+        consoleSectionLabel("MONITORING")
+        consolePanelButton("Production audio", symbol: "waveform") {
+          activeConsolePanel = .audio
+        }
+        consolePanelButton("Recording library", symbol: "film") {
+          activeConsolePanel = .recording
+        }
+        consolePanelButton("All master controls", symbol: "slider.horizontal.3") {
+          activeConsolePanel = .all
+        }
+
+        HStack(spacing: 4) {
+          Circle()
+            .fill(hub.connectedNodeCount > 0 ? Color.green : Color.orange)
+            .frame(width: 6, height: 6)
+          Text(
+            hub.connectedNodeCount == 0
+              ? hub.status.title
+              : "\(hub.connectedNodeCount) camera node(s) connected"
+          )
+          .font(.system(size: 8, weight: .medium))
+          .foregroundColor(StudioLaunchPalette.muted)
+          .lineLimit(2)
+        }
+        .padding(.top, 3)
+        if let error = hub.errorMessage {
+          Text(error)
+            .font(.system(size: 8))
+            .foregroundColor(.red)
+        }
+      }
+      .padding(8)
+    }
+    .frame(width: 198)
+    .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
+    .clipShape(RoundedRectangle(cornerRadius: 14))
+    .overlay(
+      RoundedRectangle(cornerRadius: 14)
+        .stroke(Color(red: 0.224, green: 0.224, blue: 0.224), lineWidth: 1)
+    )
+  }
+
+  private var consoleQuickControls: some View {
+    VStack(spacing: 4) {
+      HStack {
+        Text("NETWORK")
+          .font(.system(size: 9, weight: .bold))
+          .foregroundColor(StudioLaunchPalette.muted)
+        Spacer()
+        Text(networkStatusText)
+          .font(.system(size: 9, weight: .bold))
+          .foregroundColor(networkStatusColor)
+      }
+      HStack(spacing: 6) {
+        consoleActionButton(
+          cameraAutopilot.mode == .interval ? "AUTO CAM ON" : "AUTO CAM OFF",
+          fill: cameraAutopilot.mode == .interval
+            ? StudioLaunchPalette.blue
+            : StudioLaunchPalette.panel
+        ) {
+          cameraAutopilot.setMode(
+            cameraAutopilot.mode == .off ? .interval : .off
+          )
+        }
+        .frame(maxWidth: .infinity)
+        Menu {
+          ForEach([5, 10, 15, 30], id: \.self) { seconds in
+            Button("\(seconds) sec") {
+              cameraAutopilot.setInterval(Double(seconds))
+            }
+          }
+        } label: {
+          Text("\(Int(cameraAutopilot.intervalSeconds))s")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundColor(StudioLaunchPalette.text)
+            .frame(width: 48, height: 30)
+            .background(StudioLaunchPalette.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(
+              RoundedRectangle(cornerRadius: 7)
+                .stroke(StudioLaunchPalette.border, lineWidth: 1)
+            )
+        }
+      }
+    }
+    .padding(6)
+    .frame(width: 198, height: 68)
+    .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
+    .clipShape(RoundedRectangle(cornerRadius: 14))
+    .overlay(
+      RoundedRectangle(cornerRadius: 14)
+        .stroke(Color(red: 0.224, green: 0.224, blue: 0.224), lineWidth: 1)
+    )
+  }
+
+  private var consoleCameraStrip: some View {
+    HStack(spacing: 6) {
+      Text("CAM\n\(cameraManager.sources.count + (localCamera.status == .running ? 1 : 0))")
+        .font(.system(size: 9, weight: .bold))
+        .multilineTextAlignment(.center)
+        .foregroundColor(StudioLaunchPalette.text)
+        .padding(6)
+        .background(Color.black.opacity(0.85))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          consoleCameraTile(
+            title: "CAM 1",
+            status: localCamera.status.title,
+            selected: compositionPipeline.selectedProgramSource == .local,
+            preview: LocalCameraPreviewRepresentable(
+              previewView: localCamera.previewView
+            )
+          ) {
+            compositionPipeline.select(.local)
+          }
+
+          ForEach(cameraManager.sources) { source in
+            let index = cameraManager.sources.firstIndex { $0.id == source.id } ?? 0
+            consoleCameraTile(
+              title: "CAM \(index + 2)",
+              status: source.status.title,
+              selected: compositionPipeline.selectedProgramSource == .remote(source.id),
+              preview: RemoteCameraPreviewRepresentable(
+                previewView: source.previewView
+              )
+            ) {
+              cameraManager.select(source)
+              compositionPipeline.select(.remote(source.id))
+            }
+          }
+        }
+      }
+    }
+    .padding(4)
+    .frame(height: 112)
+    .background(Color.black.opacity(0.76))
+    .clipShape(RoundedRectangle(cornerRadius: 10))
+  }
+
+  private var consoleTransitionPanel: some View {
+    VStack(spacing: 2) {
+      consoleActionButton(
+        compositionPipeline.programTransitionEnabled
+          ? "TRANSITIONS ON"
+          : "TRANSITIONS OFF · HARD CUT",
+        fill: compositionPipeline.programTransitionEnabled
+          ? StudioLaunchPalette.blue
+          : StudioLaunchPalette.panel
+      ) {
+        compositionPipeline.setProgramTransition(
+          enabled: !compositionPipeline.programTransitionEnabled,
+          type: compositionPipeline.programTransitionType,
+          durationMs: compositionPipeline.programTransitionDurationMs
+        )
+      }
+
+      if compositionPipeline.programTransitionEnabled {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 5) {
+            ForEach(0..<8, id: \.self) { index in
+              consoleActionButton(
+                ProgramCompositionPipeline.transitionNames[index],
+                fill: index == compositionPipeline.programTransitionType
+                  ? Color(red: 0.118, green: 0.239, blue: 0.408)
+                  : Color.clear,
+                border: index == compositionPipeline.programTransitionType
+                  ? Color(red: 0.51, green: 0.71, blue: 1)
+                  : Color.white.opacity(0.25)
+              ) {
+                compositionPipeline.setProgramTransition(
+                  enabled: true,
+                  type: index,
+                  durationMs: compositionPipeline.programTransitionDurationMs
+                )
+              }
+              .fixedSize()
+            }
+          }
+        }
+        .frame(height: 34)
+
+        HStack(spacing: 8) {
+          Text("DURATION \(compositionPipeline.programTransitionDurationMs) ms")
+            .font(.system(size: 9, weight: .medium))
+            .foregroundColor(StudioLaunchPalette.text)
+            .frame(width: 96, alignment: .leading)
+          Slider(
+            value: Binding(
+              get: { Double(compositionPipeline.programTransitionDurationMs) },
+              set: { value in
+                compositionPipeline.setProgramTransition(
+                  enabled: true,
+                  type: compositionPipeline.programTransitionType,
+                  durationMs: Int(value.rounded())
+                )
+              }
+            ), in: 100...3000, step: 100)
+        }
+        .frame(height: 30)
+      }
+    }
+    .padding(2)
+    .frame(height: compositionPipeline.programTransitionEnabled ? 108 : 34)
+    .background(Color.black.opacity(0.76))
+    .clipShape(RoundedRectangle(cornerRadius: 10))
+  }
+
+  private var consoleAudioStatus: some View {
+    HStack(spacing: 6) {
+      Text("AUDIO")
+        .font(.system(size: 9, weight: .bold))
+      Text(productionAudio.status.title.uppercased())
+        .font(.system(size: 9, weight: .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+      Text(String(format: "PEAK %.2f", productionAudio.programMeter.peak))
+        .font(.system(size: 8, weight: .medium, design: .monospaced))
+    }
+    .fixedSize(horizontal: true, vertical: false)
+    .foregroundColor(StudioLaunchPalette.text)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 6)
+    .background(Color.black.opacity(0.86))
+    .clipShape(RoundedRectangle(cornerRadius: 8))
+    .overlay(
+      RoundedRectangle(cornerRadius: 8)
+        .stroke(StudioLaunchPalette.border, lineWidth: 1)
+    )
+  }
+
+  private var consolePerformancePanel: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Text("PERFORMANCE")
+        .font(.system(size: 10, weight: .bold))
+        .foregroundColor(StudioLaunchPalette.text)
+      Text("Local camera: \(localCamera.status.title)")
+      Text("Remote cameras: \(cameraManager.sources.count)")
+      Text("Program: \(compositionPipeline.status)")
+      Text(
+        "Output: \(productionSettings.preferences.resolutionWidth)x\(productionSettings.preferences.resolutionHeight) @ \(productionSettings.preferences.frameRate) fps"
+      )
+      Text("Publishing: \(publishingManager.statusText)")
+    }
+    .font(.system(size: 9))
+    .foregroundColor(StudioLaunchPalette.muted)
+    .padding(10)
+    .background(Color.black.opacity(0.92))
+    .clipShape(RoundedRectangle(cornerRadius: 12))
+    .overlay(
+      RoundedRectangle(cornerRadius: 12)
+        .stroke(StudioLaunchPalette.border, lineWidth: 1)
+    )
+  }
+
+  private var allProductionControls: some View {
+    VStack(spacing: 12) {
+      cameraPairingSection
+      connectionsSection
+      productionAudioSection
+      programPublishingSection
+      graphicsAndTemplatesSection
+      bibleOverlaySection
+      programTransitionsSection
+      cameraAutopilotSection
+      recordingAndClipsSection
+      accountAndSubscriptionSection
+      aiAssistantSection
+      photographySection
+      backgroundMusicSection
+      productionSettingsSection
+      mediaLibrarySection
+      localCameraSection
+      programOutputSection
+      remoteCameraPreviewsSection
+    }
+  }
+
+  @ViewBuilder
+  private func consolePanelContents(_ panel: MasterConsolePanel) -> some View {
+    switch panel {
+    case .camera:
+      localCameraSection
+    case .audio:
+      productionAudioSection
+    case .publishing:
+      programPublishingSection
+    case .graphics:
+      graphicsAndTemplatesSection
+    case .bible:
+      bibleOverlaySection
+    case .recording:
+      VStack(spacing: 12) {
+        recordingAndClipsSection
+        mediaLibrarySection
+      }
+    case .settings:
+      productionSettingsSection
+    case .all:
+      allProductionControls
+    }
+  }
+
+  private var selectedProgramCameraTitle: String {
+    switch compositionPipeline.selectedProgramSource {
+    case .local:
+      return "PROGRAM CAM 1"
+    case .remote(let id):
+      let cameraIndex = cameraManager.sources.firstIndex { $0.id == id }.map { $0 + 2 }
+      return cameraIndex.map { "PROGRAM CAM \($0)" } ?? "PROGRAM CAM"
+    case nil:
+      return "NO PROGRAM CAM"
+    }
+  }
+
+  private var networkStatusText: String {
+    switch hub.status {
+    case .stopped: return "Offline"
+    case .starting: return "Starting"
+    case .waitingForNetwork: return "Unavailable"
+    case .waitingForCamera: return "Waiting"
+    case .connected: return "Online"
+    case .retrying: return "Retrying"
+    case .failed: return "Unavailable"
+    case .stopping: return "Stopping"
+    }
+  }
+
+  private var networkStatusColor: Color {
+    switch hub.status {
+    case .connected, .waitingForCamera: return .green
+    case .stopped, .failed, .waitingForNetwork: return .orange
+    case .starting, .retrying, .stopping: return StudioLaunchPalette.muted
+    }
+  }
+
+  private func consoleSectionLabel(_ title: String) -> some View {
+    Text(title)
+      .font(.system(size: 8, weight: .bold))
+      .tracking(0.6)
+      .foregroundColor(StudioLaunchPalette.muted)
+      .padding(.top, 4)
+      .padding(.leading, 3)
+  }
+
+  private func consoleActionButton(
+    _ title: String,
+    fill: Color = StudioLaunchPalette.panel,
+    border: Color = StudioLaunchPalette.border,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Text(title)
+        .font(.system(size: 9, weight: .semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+        .foregroundColor(StudioLaunchPalette.text)
+        .padding(.horizontal, 6)
+        .frame(height: 36)
+        .background(fill)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+          RoundedRectangle(cornerRadius: 8)
+            .stroke(border, lineWidth: 1)
+        )
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func consolePanelButton(
+    _ title: String,
+    symbol: String,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack(spacing: 5) {
+        Image(systemName: symbol)
+          .frame(width: 13)
+        Text(title)
+          .lineLimit(1)
+          .minimumScaleFactor(0.7)
+        Spacer(minLength: 0)
+      }
+      .font(.system(size: 9, weight: .semibold))
+      .foregroundColor(StudioLaunchPalette.text)
+      .padding(.horizontal, 6)
+      .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+      .background(Color(red: 0.153, green: 0.153, blue: 0.153))
+      .clipShape(RoundedRectangle(cornerRadius: 7))
+      .overlay(
+        RoundedRectangle(cornerRadius: 7)
+          .stroke(Color(red: 0.282, green: 0.282, blue: 0.282), lineWidth: 1)
+      )
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func consoleCameraTile<Preview: View>(
+    title: String,
+    status: String,
+    selected: Bool,
+    preview: Preview,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      VStack(spacing: 3) {
+        preview
+          .frame(width: 116, height: 65)
+          .background(Color.black)
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+        HStack(spacing: 4) {
+          Text(title)
+            .font(.system(size: 8, weight: .bold))
+          Spacer(minLength: 2)
+          Text(status.uppercased())
+            .font(.system(size: 7, weight: .medium))
+            .lineLimit(1)
+            .foregroundColor(selected ? .green : StudioLaunchPalette.muted)
+        }
+        .foregroundColor(StudioLaunchPalette.text)
+      }
+      .padding(4)
+      .frame(width: 128, height: 96)
+      .background(Color(red: 0.063, green: 0.063, blue: 0.063))
+      .clipShape(RoundedRectangle(cornerRadius: 8))
+      .overlay(
+        RoundedRectangle(cornerRadius: 8)
+          .stroke(
+            selected ? StudioLaunchPalette.cyan : StudioLaunchPalette.border,
+            lineWidth: selected ? 2 : 1
+          )
+      )
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func consoleSheetContent(for panel: MasterConsolePanel) -> some View {
+    NavigationView {
+      ScrollView {
+        consolePanelContents(panel)
+          .padding(16)
+      }
+      .background(StudioLaunchPalette.background.ignoresSafeArea())
+      .navigationTitle(panel.title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { activeConsolePanel = nil }
+        }
+      }
+    }
+    .preferredColorScheme(.dark)
+  }
+
+  private func dashboardLifecycle<V: View>(_ view: V) -> some View {
         view
             .navigationTitle("Production Hub")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarHidden(true)
+            .statusBarHidden()
             .onDisappear {
                 productionAI.stop()
                 spokenBible.stop()
@@ -750,6 +1756,9 @@ private struct IOSHubRoleView: View {
                 } onCancel: {
                     mediaItemToRename = nil
                 }
+            }
+            .sheet(item: $activeConsolePanel) { panel in
+                consoleSheetContent(for: panel)
             }
     }
 
