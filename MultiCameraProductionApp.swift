@@ -1268,6 +1268,7 @@ private struct IOSHubRoleView: View {
     @State private var bibleReference = ""
     @State private var bibleResult: BibleReference?
     @State private var bibleError: String?
+    @State private var bibleSpeechEnabled = false
     @State private var lowerThirdText = ""
     @State private var showingTemplateImporter = false
     @State private var showingTemplateRestoreImporter = false
@@ -1369,6 +1370,17 @@ private struct IOSHubRoleView: View {
             .forEach { graphicsManager.deactivate($0) }
         bibleReference = ""
         bibleResult = nil
+    }
+
+    private func toggleBibleSpeechRecognition() {
+        bibleSpeechEnabled.toggle()
+        if bibleSpeechEnabled {
+            spokenBible.start { transcript in
+                handleSpokenBibleTranscript(transcript)
+            }
+        } else {
+            spokenBible.stop()
+        }
         bibleError = nil
     }
 
@@ -1523,60 +1535,60 @@ private struct IOSHubRoleView: View {
     private var productionConsole: some View {
             GeometryReader { geometry in
                 ZStack {
-                    ProgramOutputPreviewRepresentable(
-                        previewView: compositionPipeline.outputPreviewView
-                    )
+                    Group {
+                        if hub.pairingCode == nil {
+                            LocalCameraPreviewRepresentable(
+                                previewView: localCamera.standbyPreviewView
+                            )
+                        } else {
+                            ProgramOutputPreviewRepresentable(
+                                previewView: compositionPipeline.outputPreviewView,
+                                videoGravity: .resizeAspectFill
+                            )
+                        }
+                    }
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .background(Color.black)
 
-                    if localCamera.status != .running && cameraManager.sources.isEmpty {
-                        VStack(spacing: 8) {
-Image(systemName: "video.slash")
-              .font(.system(size: 28))
-            Text(
-              hub.pairingCode == nil
-                ? "Start production to connect cameras."
-                : "Waiting for camera sources."
-            )
-            .font(.system(size: 13, weight: .medium))
-          }
-          .foregroundColor(StudioLaunchPalette.muted)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .padding(.trailing, 218)
-          .padding(.bottom, 210)
-          .allowsHitTesting(false)
-        }
+                    if localCamera.status == .failed {
+                        Text(localCamera.errorMessage ?? "CAMERA UNAVAILABLE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(9)
+                            .background(Color.black.opacity(0.75))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .allowsHitTesting(false)
+                    }
 
         VStack {
           consoleTopBar
           Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.horizontal, 4)
+        .padding(.leading, geometry.size.width * 0.055)
+        .padding(.trailing, 8)
         .padding(.top, 12)
 
         consoleCameraStrip
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-          .padding(.leading, 4)
-          .padding(
-            .bottom,
-            compositionPipeline.programTransitionEnabled ? 124 : 56
-          )
+          .padding(.leading, 46)
+          .padding(.bottom, 150)
 
         consoleTransitionPanel
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-          .padding(.leading, 4)
-          .padding(.trailing, 218)
-          .padding(.bottom, 8)
+          .padding(.leading, 46)
+          .padding(.trailing, 248)
+          .padding(.bottom, 16)
 
         HStack(spacing: 0) {
           Spacer(minLength: 0)
           consoleMasterPanel
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .padding(.top, 58)
+        .padding(.top, 62)
         .padding(.trailing, 16)
-        .padding(.bottom, 84)
+        .padding(.bottom, 96)
 
         VStack {
           Spacer(minLength: 0)
@@ -1590,15 +1602,15 @@ Image(systemName: "video.slash")
           consolePerformancePanel
             .frame(maxWidth: 300, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.top, 58)
-            .padding(.leading, 10)
+            .padding(.top, 62)
+            .padding(.leading, 12)
             .allowsHitTesting(false)
         }
 
         consoleAudioStatus
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-          .padding(.leading, 8)
-          .padding(.bottom, 270)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .padding(.leading, 50)
+          .padding(.top, 72)
 
         if let error = hub.errorMessage {
           Text(error)
@@ -1608,8 +1620,8 @@ Image(systemName: "video.slash")
             .background(Color.red.opacity(0.9))
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.top, 58)
-            .padding(.leading, 10)
+            .padding(.top, 62)
+            .padding(.leading, 12)
         }
       }
       .background(StudioLaunchPalette.background)
@@ -1618,121 +1630,124 @@ Image(systemName: "video.slash")
   }
 
   private var consoleTopBar: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
+    let isProductionActive = hub.pairingCode != nil
+    return HStack(spacing: 6) {
       HStack(spacing: 5) {
-        HStack(spacing: 5) {
-          Circle()
-            .fill(hub.pairingCode == nil ? Color.orange : Color.green)
-            .frame(width: 7, height: 7)
-          Text(hub.pairingCode == nil ? "STANDBY" : "ACTIVE")
-            .font(.system(size: 9, weight: .bold))
-          Text("|")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundColor(StudioLaunchPalette.muted)
-          Text(selectedProgramCameraTitle)
-            .font(.system(size: 9, weight: .bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+        Circle()
+          .fill(isProductionActive ? Color.green : Color.white)
+          .frame(width: 6, height: 6)
+        Text(isProductionActive ? "ACTIVE" : "STANDBY")
+          .font(.system(size: 9, weight: .bold))
+        Text("|")
+          .foregroundColor(StudioLaunchPalette.muted)
+        Text(selectedProgramCameraTitle)
+          .font(.system(size: 9, weight: .bold))
+          .lineLimit(1)
+          .minimumScaleFactor(0.75)
+
+        if isProductionActive {
           if mediaCaptureManager.isRecording {
             Text("REC \(formattedElapsed(mediaCaptureManager.recordingElapsedSeconds))")
-              .font(.system(size: 9, weight: .bold, design: .monospaced))
-              .foregroundColor(.red)
-          }
-          if mediaCaptureManager.isClipRecording {
-            Text("CLIP \(formattedElapsed(mediaCaptureManager.clipElapsedSeconds))")
               .font(.system(size: 8, weight: .bold, design: .monospaced))
               .foregroundColor(.red)
-          }
-        }
-        .foregroundColor(StudioLaunchPalette.text)
-        .padding(.horizontal, 8)
-        .frame(height: 36)
-        .background(Color.black.opacity(0.9))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(StudioLaunchPalette.border))
-
-        consoleActionButton(
-          mediaCaptureManager.isRecording ? "STOP REC" : "REC",
-          fill: mediaCaptureManager.isRecording ? .red : StudioLaunchPalette.panel
-        ) {
-          if mediaCaptureManager.isRecording
-            || mediaCaptureManager.recordingStatus == .initializing
-          {
-            mediaCaptureManager.stopRecording()
+            consoleActionButton(
+              mediaCaptureManager.recordingStatus == .paused ? "RESUME" : "PAUSE",
+              height: 42
+            ) {
+              mediaCaptureManager.setRecordingPaused(
+                mediaCaptureManager.recordingStatus != .paused
+              )
+            }
           } else {
-            mediaCaptureManager.startRecording()
+            consoleActionButton("REC", height: 42) {
+              mediaCaptureManager.startRecording()
+            }
+            .disabled(mediaCaptureManager.recordingStatus == .finalizing)
           }
-        }
-        .disabled(mediaCaptureManager.recordingStatus == .finalizing)
 
-        if mediaCaptureManager.isRecording {
           consoleActionButton(
-            mediaCaptureManager.recordingStatus == .paused ? "RESUME" : "PAUSE"
+            mediaCaptureManager.isClipRecording ? "STOP CLIP" : "START CLIP",
+            fill: Color(red: 0.62, green: 0.10, blue: 0.13),
+            height: 42
           ) {
-            mediaCaptureManager.setRecordingPaused(
-              mediaCaptureManager.recordingStatus != .paused
-            )
+            if mediaCaptureManager.isClipRecording
+              || mediaCaptureManager.clipStatus == .initializing
+            {
+              mediaCaptureManager.stopClip()
+            } else {
+              mediaCaptureManager.startClip()
+            }
           }
+          .disabled(mediaCaptureManager.clipStatus == .finalizing)
         }
 
-        consoleActionButton(
-          mediaCaptureManager.isClipRecording ? "STOP CLIP" : "START CLIP",
-          fill: mediaCaptureManager.isClipRecording ? .red : StudioLaunchPalette.panel
-        ) {
-          if mediaCaptureManager.isClipRecording
-            || mediaCaptureManager.clipStatus == .initializing
-          {
-            mediaCaptureManager.stopClip()
-          } else {
-            mediaCaptureManager.startClip()
-          }
-        }
-        .disabled(mediaCaptureManager.clipStatus == .finalizing)
-
-        consoleActionButton("CLIPS") {
+        Spacer(minLength: 0)
+        consoleActionButton("CLIPS", height: 42) {
           activeConsolePanel = .clips
         }
+      }
+      .foregroundColor(StudioLaunchPalette.text)
+      .padding(.horizontal, 8)
+      .frame(height: 42)
+      .frame(
+        minWidth: isProductionActive ? 0 : 246,
+        maxWidth: isProductionActive ? .infinity : 246,
+        alignment: .leading
+      )
+      .background(Color.black.opacity(0.9))
+      .clipShape(RoundedRectangle(cornerRadius: 10))
+      .overlay(RoundedRectangle(cornerRadius: 10).stroke(StudioLaunchPalette.border))
 
-        consoleActionButton(
-          hub.pairingCode == nil ? "START PRODUCTION" : "STOP PRODUCTION",
-          fill: hub.pairingCode == nil ? StudioLaunchPalette.blue : Color.red.opacity(0.85),
-          border: hub.pairingCode == nil ? StudioLaunchPalette.blue : .red
-        ) {
-          if hub.pairingCode == nil {
-            hub.start()
-          } else {
-            hub.stop()
-          }
+      if isProductionActive {
+        consoleActionButton("STOP", fill: Color.red, border: .red, height: 42) {
+          hub.stop()
         }
+        .frame(width: 80)
         .disabled(hub.status == .stopping)
-
-        consoleActionButton("FX") {
-          activeConsolePanel = .effects
-        }
-        .frame(width: 48)
-
+      } else {
         consoleActionButton(
-          performanceVisible ? "PERF ON" : "PERF",
-          fill: performanceVisible ? StudioLaunchPalette.blue : StudioLaunchPalette.panel
+          "START PRODUCTION",
+          fill: StudioLaunchPalette.blue,
+          border: StudioLaunchPalette.blue,
+          height: 42
         ) {
-          performanceVisible.toggle()
+          hub.start()
         }
-        .frame(width: 54)
+        .frame(maxWidth: .infinity)
+        .disabled(hub.status == .stopping)
+      }
 
-        consoleActionButton("GO LIVE", fill: Color(red: 0.12, green: 0.42, blue: 0.25)) {
-          activeConsolePanel = .publishing
-        }
+      consoleActionButton("FX", height: 42) {
+        activeConsolePanel = .effects
+      }
+      .frame(width: 54)
 
-        consoleActionButton("EXIT") {
+      consoleActionButton(
+        performanceVisible ? "PERF ON" : "PERF",
+        fill: performanceVisible ? StudioLaunchPalette.blue : StudioLaunchPalette.panel,
+        height: 42
+      ) {
+        performanceVisible.toggle()
+      }
+      .frame(width: 62)
+
+      consoleActionButton(
+        "GO LIVE",
+        fill: StudioLaunchPalette.panel,
+        height: 42
+      ) {
+        activeConsolePanel = .publishing
+      }
+      .frame(width: 88)
+
+      if !isProductionActive {
+        consoleActionButton("EXIT", height: 42) {
           dismiss()
         }
-        .frame(width: 52)
+        .frame(width: 56)
       }
-      .padding(.horizontal, 4)
     }
-    .frame(height: 40)
-    .background(Color.black.opacity(0.76))
-    .clipShape(RoundedRectangle(cornerRadius: 12))
+    .frame(height: 42)
   }
 
   private var consoleMasterPanel: some View {
@@ -1745,12 +1760,12 @@ Image(systemName: "video.slash")
           .padding(.horizontal, 4)
 
         consoleSectionLabel("PAIR REMOTE CAMERA")
-        Text(hub.pairingCode ?? "------")
-          .font(.system(size: 15, weight: .bold, design: .monospaced))
-          .tracking(2)
+        Text("PAIRING CODE  \(hub.pairingCode ?? "------")")
+          .font(.system(size: 10, weight: .bold, design: .monospaced))
+          .tracking(1)
           .foregroundColor(StudioLaunchPalette.text)
           .frame(maxWidth: .infinity)
-          .padding(.vertical, 8)
+          .padding(.vertical, 10)
           .background(Color(red: 0.063, green: 0.063, blue: 0.063))
           .clipShape(RoundedRectangle(cornerRadius: 8))
           .overlay(
@@ -1769,6 +1784,31 @@ Image(systemName: "video.slash")
         consolePanelButton("Manage destinations", symbol: "dot.radiowaves.left.and.right") {
           activeConsolePanel = .publishing
         }
+
+        consoleSectionLabel("BIBLE SPEECH RECOGNITION")
+        HStack(spacing: 8) {
+          Text("BIBLE SPEECH\nRECOGNITION")
+            .font(.system(size: 8, weight: .bold))
+            .foregroundColor(StudioLaunchPalette.text)
+          Spacer(minLength: 0)
+          Button(bibleSpeechEnabled ? "ON" : "OFF") {
+            toggleBibleSpeechRecognition()
+          }
+          .font(.system(size: 9, weight: .bold))
+          .foregroundColor(StudioLaunchPalette.text)
+          .frame(width: 56, height: 34)
+          .background(bibleSpeechEnabled ? StudioLaunchPalette.blue : StudioLaunchPalette.panel)
+          .clipShape(RoundedRectangle(cornerRadius: 8))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8)
+              .stroke(StudioLaunchPalette.border, lineWidth: 1)
+          )
+        }
+        Text(spokenBible.errorMessage
+             ?? "Say a book name or abbreviation, then the chapter and verse.")
+          .font(.system(size: 8))
+          .foregroundColor(spokenBible.errorMessage == nil
+                           ? StudioLaunchPalette.muted : .red)
 
         consoleSectionLabel("PROGRAM")
         consolePanelButton("Bible overlay", symbol: "text.book.closed") {
@@ -1814,7 +1854,7 @@ Image(systemName: "video.slash")
       }
       .padding(8)
     }
-    .frame(width: 198)
+    .frame(width: 230)
     .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
@@ -1826,11 +1866,11 @@ Image(systemName: "video.slash")
   private var consoleQuickControls: some View {
     VStack(spacing: 4) {
       HStack {
-        Text("NETWORK")
+        Text("WI-FI SIGNAL")
           .font(.system(size: 9, weight: .bold))
           .foregroundColor(StudioLaunchPalette.muted)
         Spacer()
-        Text(networkStatusText)
+        Text(networkStatusText.uppercased())
           .font(.system(size: 9, weight: .bold))
           .foregroundColor(networkStatusColor)
       }
@@ -1867,7 +1907,7 @@ Image(systemName: "video.slash")
       }
     }
     .padding(6)
-    .frame(width: 198, height: 68)
+    .frame(width: 230, height: 76)
     .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
@@ -1877,49 +1917,78 @@ Image(systemName: "video.slash")
   }
 
   private var consoleCameraStrip: some View {
-    HStack(spacing: 6) {
-      Text("CAM\n\(cameraManager.sources.count + (localCamera.status == .running ? 1 : 0))")
+    let activeCameraCount = min(
+      5,
+      cameraManager.sources.count + (localCamera.status == .running ? 1 : 0)
+    )
+    return HStack(spacing: 8) {
+      Text("\(activeCameraCount)/5 CAMERAS")
         .font(.system(size: 9, weight: .bold))
         .multilineTextAlignment(.center)
         .foregroundColor(StudioLaunchPalette.text)
-        .padding(6)
+        .padding(.horizontal, 8)
+        .frame(height: 28)
         .background(Color.black.opacity(0.85))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(Capsule())
 
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           consoleCameraTile(
             title: "CAM 1",
-            status: localCamera.status.title,
+            status: localCamera.status == .running
+              ? "• ACTIVE"
+              : localCamera.status.title.uppercased(),
             selected: compositionPipeline.selectedProgramSource == .local,
-            preview: LocalCameraPreviewRepresentable(
-              previewView: localCamera.previewView
-            )
+            preview: ZStack(alignment: .bottomLeading) {
+              LocalCameraPreviewRepresentable(
+                previewView: localCamera.previewView
+              )
+              Text("MASTER CAMERA")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundColor(StudioLaunchPalette.text)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(Color.black.opacity(0.65))
+            },
+            width: 130
           ) {
             compositionPipeline.select(.local)
           }
 
-          ForEach(cameraManager.sources) { source in
-            let index = cameraManager.sources.firstIndex { $0.id == source.id } ?? 0
-            consoleCameraTile(
-              title: "CAM \(index + 2)",
-              status: source.status.title,
-              selected: compositionPipeline.selectedProgramSource == .remote(source.id),
-              preview: RemoteCameraPreviewRepresentable(
-                previewView: source.previewView
+          ForEach(2...5, id: \.self) { cameraNumber in
+            let sourceIndex = cameraNumber - 2
+            if cameraManager.sources.indices.contains(sourceIndex) {
+              let source = cameraManager.sources[sourceIndex]
+              consoleCameraTile(
+                title: "CAM \(cameraNumber)",
+                status: "ROT \(source.rotationDegrees)° • \(source.status.title.uppercased())",
+                selected: compositionPipeline.selectedProgramSource == .remote(source.id),
+                preview: RemoteCameraPreviewRepresentable(
+                  previewView: source.previewView
+                )
+              ) {
+                cameraManager.select(source)
+                compositionPipeline.select(.remote(source.id))
+              }
+            } else {
+              consoleCameraTile(
+                title: "CAM \(cameraNumber)",
+                status: "ROT 0° • UNAVAILABLE",
+                selected: false,
+                preview: ZStack {
+                  Color.black
+                  Text("NO SIGNAL")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(StudioLaunchPalette.muted)
+                },
+                action: {}
               )
-            ) {
-              cameraManager.select(source)
-              compositionPipeline.select(.remote(source.id))
             }
           }
         }
       }
     }
-    .padding(4)
-    .frame(height: 112)
-    .background(Color.black.opacity(0.76))
-    .clipShape(RoundedRectangle(cornerRadius: 10))
+    .frame(height: 120)
   }
 
   private var consoleTransitionPanel: some View {
@@ -1930,7 +1999,8 @@ Image(systemName: "video.slash")
           : "TRANSITIONS OFF · HARD CUT",
         fill: compositionPipeline.programTransitionEnabled
           ? StudioLaunchPalette.blue
-          : StudioLaunchPalette.panel
+          : StudioLaunchPalette.panel,
+        height: 42
       ) {
         compositionPipeline.setProgramTransition(
           enabled: !compositionPipeline.programTransitionEnabled,
@@ -1950,7 +2020,8 @@ Image(systemName: "video.slash")
                   : Color.clear,
                 border: index == compositionPipeline.programTransitionType
                   ? Color(red: 0.51, green: 0.71, blue: 1)
-                  : Color.white.opacity(0.25)
+                  : Color.white.opacity(0.25),
+                height: 38
               ) {
                 compositionPipeline.setProgramTransition(
                   enabled: true,
@@ -1962,7 +2033,7 @@ Image(systemName: "video.slash")
             }
           }
         }
-        .frame(height: 34)
+        .frame(height: 38)
 
         HStack(spacing: 8) {
           Text("DURATION \(compositionPipeline.programTransitionDurationMs) ms")
@@ -1985,22 +2056,16 @@ Image(systemName: "video.slash")
       }
     }
     .padding(2)
-    .frame(height: compositionPipeline.programTransitionEnabled ? 108 : 34)
+    .frame(height: compositionPipeline.programTransitionEnabled ? 120 : 42)
     .background(Color.black.opacity(0.76))
     .clipShape(RoundedRectangle(cornerRadius: 10))
   }
 
   private var consoleAudioStatus: some View {
-    HStack(spacing: 6) {
-      Text("AUDIO")
-        .font(.system(size: 9, weight: .bold))
-      Text(productionAudio.status.title.uppercased())
-        .font(.system(size: 9, weight: .medium))
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-      Text(String(format: "PEAK %.2f", productionAudio.programMeter.peak))
-        .font(.system(size: 8, weight: .medium, design: .monospaced))
-    }
+    Text(
+      "Stream Audio: \(productionAudio.selectedInputName == "No input" ? "Master Microphone" : productionAudio.selectedInputName) · Noise reduction \(productionAudio.noiseReductionEnabled ? "on" : "off")"
+    )
+      .font(.system(size: 9, weight: .semibold))
     .fixedSize(horizontal: true, vertical: false)
     .foregroundColor(StudioLaunchPalette.text)
     .padding(.horizontal, 8)
@@ -2137,6 +2202,7 @@ Image(systemName: "video.slash")
     _ title: String,
     fill: Color = StudioLaunchPalette.panel,
     border: Color = StudioLaunchPalette.border,
+    height: CGFloat = 36,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
@@ -2146,7 +2212,7 @@ Image(systemName: "video.slash")
         .minimumScaleFactor(0.65)
         .foregroundColor(StudioLaunchPalette.text)
         .padding(.horizontal, 6)
-        .frame(height: 36)
+        .frame(height: height)
         .background(fill)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(
@@ -2190,33 +2256,35 @@ Image(systemName: "video.slash")
     status: String,
     selected: Bool,
     preview: Preview,
+    width: CGFloat = 196,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      VStack(spacing: 3) {
-        preview
-          .frame(width: 116, height: 65)
-          .background(Color.black)
-          .clipShape(RoundedRectangle(cornerRadius: 6))
+      VStack(spacing: 4) {
         HStack(spacing: 4) {
           Text(title)
-            .font(.system(size: 8, weight: .bold))
+            .font(.system(size: 9, weight: .bold))
+            .foregroundColor(StudioLaunchPalette.text)
           Spacer(minLength: 2)
           Text(status.uppercased())
             .font(.system(size: 7, weight: .medium))
             .lineLimit(1)
-            .foregroundColor(selected ? .green : StudioLaunchPalette.muted)
+            .minimumScaleFactor(0.65)
+            .foregroundColor(selected ? .white : StudioLaunchPalette.muted)
         }
-        .foregroundColor(StudioLaunchPalette.text)
+        preview
+          .frame(width: width - 12, height: 78)
+          .background(Color.black)
+          .clipShape(RoundedRectangle(cornerRadius: 6))
       }
-      .padding(4)
-      .frame(width: 128, height: 96)
+      .padding(5)
+      .frame(width: width, height: 116)
       .background(Color(red: 0.063, green: 0.063, blue: 0.063))
       .clipShape(RoundedRectangle(cornerRadius: 8))
       .overlay(
         RoundedRectangle(cornerRadius: 8)
           .stroke(
-            selected ? StudioLaunchPalette.cyan : StudioLaunchPalette.border,
+            selected ? StudioLaunchPalette.blue : StudioLaunchPalette.border,
             lineWidth: selected ? 2 : 1
           )
       )
@@ -2251,7 +2319,9 @@ Image(systemName: "video.slash")
             .onDisappear {
                 productionAI.stop()
                 spokenBible.stop()
+                bibleSpeechEnabled = false
                 hub.stop()
+                localCamera.stop()
                 cameraAutopilot.setSuspended(true)
             }
             .onAppear {
@@ -2287,6 +2357,7 @@ Image(systemName: "video.slash")
                     productionSettings.preferences.graphicsEnabled
                 )
                 applyProductionSettings()
+                localCamera.start()
                 compositionPipeline.setRemoteSourceOrder(cameraManager.sources.map(\.id))
                 compositionPipeline.setLocalCameraAvailable(localCamera.status == .running)
                 cameraAutopilot.updateSources(
@@ -2330,6 +2401,11 @@ Image(systemName: "video.slash")
             .onChange(of: productionAI.directive) { directive in
                 guard let directive else { return }
                 applyProductionAIDirective(directive)
+            }
+            .onChange(of: spokenBible.errorMessage) { error in
+                if error != nil {
+                    bibleSpeechEnabled = false
+                }
             }
             .onChange(of: cameraAutopilot.mode) { mode in
                 productionSettings.preferences.autopilotEnabled = mode != .off

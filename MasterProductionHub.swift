@@ -205,7 +205,7 @@ final class MasterProductionHub: ObservableObject {
         listenerStarting = false
         listenerPort = nil
         cameraManager.stop()
-        localCamera.stop()
+        localCamera.onFrame = nil
         compositionPipeline.stop()
         productionAudio.stop()
         mediaCaptureManager.stopAll()

@@ -105,16 +105,20 @@ final class ProgramOutputPreviewView: UIView {
 
 struct ProgramOutputPreviewRepresentable: UIViewRepresentable {
     let previewView: ProgramOutputPreviewView
+    var videoGravity: AVLayerVideoGravity = .resizeAspect
 
     func makeUIView(context: Context) -> ProgramOutputPreviewView {
-        previewView
+        previewView.displayLayer.videoGravity = videoGravity
+        return previewView
     }
 
-    func updateUIView(_ uiView: ProgramOutputPreviewView, context: Context) {}
+    func updateUIView(_ uiView: ProgramOutputPreviewView, context: Context) {
+        uiView.displayLayer.videoGravity = videoGravity
+    }
 }
 
 final class ProgramCompositionPipeline: ObservableObject {
-    @Published var selectedProgramSource: ProductionSourceKind?
+    @Published var selectedProgramSource: ProductionSourceKind? = .local
     @Published private(set) var status = "Program output stopped"
     @Published private(set) var errorMessage: String?
     let outputPreviewView = ProgramOutputPreviewView()
@@ -174,9 +178,9 @@ final class ProgramCompositionPipeline: ObservableObject {
     private var renderTransitionDurationMs = 600
 
     init() {
-        programTransitionEnabled = UserDefaults.standard.bool(
+        programTransitionEnabled = UserDefaults.standard.object(
             forKey: Self.transitionEnabledDefaultsKey
-        )
+        ) as? Bool ?? true
         let savedType = UserDefaults.standard.integer(forKey: Self.transitionTypeDefaultsKey)
         programTransitionType = (0...11).contains(savedType) ? savedType : 0
         let savedDuration = UserDefaults.standard.integer(
@@ -212,7 +216,7 @@ final class ProgramCompositionPipeline: ObservableObject {
 
     func stop() {
         started = false
-        selectedProgramSource = nil
+        selectedProgramSource = .local
         renderQueue.async {
             self.replayTimer?.cancel()
             self.replayTimer = nil

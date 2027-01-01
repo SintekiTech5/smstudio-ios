@@ -3,6 +3,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import SwiftUI
+import UIKit
 
 enum LocalCameraStatus: Equatable {
     case stopped
@@ -97,6 +98,7 @@ final class LocalCameraCapture: NSObject, ObservableObject {
     @Published var whiteBalanceKelvin: Int = 5600
 
     let previewView = LocalCameraPreviewView()
+    let standbyPreviewView = LocalCameraPreviewView()
     var onFrame: ((CMSampleBuffer) -> Void)?
 
     var shutterDenominatorRange: ClosedRange<Float> {
@@ -119,6 +121,13 @@ final class LocalCameraCapture: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        standbyPreviewView.displayLayer.videoGravity = .resizeAspectFill
+        standbyPreviewView.backgroundColor = UIColor(
+            red: 0.86,
+            green: 0.78,
+            blue: 0.74,
+            alpha: 1
+        )
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureSession.wasInterruptedNotification,
             object: nil,
@@ -152,7 +161,9 @@ final class LocalCameraCapture: NSObject, ObservableObject {
     }
 
     func start() {
-        guard status != .running, status != .starting else { return }
+        guard status != .running,
+              status != .starting,
+              status != .requestingPermission else { return }
         stopping = false
         errorMessage = nil
         status = .requestingPermission
@@ -170,7 +181,10 @@ final class LocalCameraCapture: NSObject, ObservableObject {
                     }
                 }
                 if granted {
-                    self.captureQueue.async { [weak self] in self?.configure() }
+                    self.captureQueue.async { [weak self] in
+                        guard let self, !self.stopping else { return }
+                        self.configure()
+                    }
                 }
             }
         case .denied, .restricted:
@@ -193,6 +207,7 @@ final class LocalCameraCapture: NSObject, ObservableObject {
             self.activeDevice = nil
             DispatchQueue.main.async {
                 self.previewView.reset()
+                self.standbyPreviewView.reset()
                 self.status = .stopped
                 self.errorMessage = nil
             }
@@ -772,7 +787,9 @@ extension LocalCameraCapture: AVCaptureVideoDataOutputSampleBufferDelegate {
         guard CMSampleBufferDataIsReady(sampleBuffer),
               CMSampleBufferGetImageBuffer(sampleBuffer) != nil else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.previewView.enqueue(sampleBuffer)
+            guard let self else { return }
+            self.previewView.enqueue(sampleBuffer)
+            self.standbyPreviewView.enqueue(sampleBuffer)
         }
         onFrame?(sampleBuffer)
     }
