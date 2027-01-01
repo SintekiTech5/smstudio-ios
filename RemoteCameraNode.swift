@@ -176,6 +176,7 @@ final class RemoteCameraNode: NSObject {
     static let serviceType = "_multicam-srt._tcp."
 
     weak var delegate: RemoteCameraNodeDelegate?
+    var onPreviewSessionChanged: ((AVCaptureSession?) -> Void)?
 
     private let captureQueue = DispatchQueue(label: "com.multicam.remote-camera.capture")
     private let captureQueueKey = DispatchSpecificKey<Void>()
@@ -241,6 +242,7 @@ final class RemoteCameraNode: NSObject {
             self.videoOutput?.setSampleBufferDelegate(nil, queue: nil)
             self.captureSession?.stopRunning()
             self.captureSession = nil
+            self.onPreviewSessionChanged?(nil)
             self.captureDevice = nil
             self.videoOutput = nil
             self.invalidateEncoder()
@@ -351,6 +353,7 @@ final class RemoteCameraNode: NSObject {
             }
             self.captureSession?.stopRunning()
             self.captureSession = nil
+            self.onPreviewSessionChanged?(nil)
             self.captureDevice = nil
             self.videoOutput = nil
             self.invalidateEncoder()
@@ -467,6 +470,7 @@ final class RemoteCameraNode: NSObject {
             guard session.isRunning else {
                 throw RemoteCameraNodeError.captureSession("The capture session did not start.")
             }
+            onPreviewSessionChanged?(session)
             self.startMicrophone()
             return true
         } catch let error as RemoteCameraNodeError {

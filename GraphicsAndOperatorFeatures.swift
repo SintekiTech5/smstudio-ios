@@ -190,6 +190,28 @@ struct GraphicsElement: Identifiable, Codable, Equatable {
     }
 }
 
+enum GraphicsTemplateCategory: String, CaseIterable, Identifiable {
+    case broadcastOverlays = "broadcast-overlays"
+    case churchAndWorship = "church-and-worship"
+    case introductions = "introductions"
+    case productionLayouts = "production-layouts"
+    case advancedGraphics = "advanced-graphics"
+    case transitions
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .broadcastOverlays: return "Broadcast overlays"
+        case .churchAndWorship: return "Church and worship"
+        case .introductions: return "Introductions and full-screen"
+        case .productionLayouts: return "Production layouts"
+        case .advancedGraphics: return "Advanced graphics"
+        case .transitions: return "Transitions"
+        }
+    }
+}
+
 struct GraphicsTemplate: Identifiable, Codable, Equatable {
     let id: String
     var title: String

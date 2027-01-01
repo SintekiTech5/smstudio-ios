@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
 import LinkPresentation
@@ -76,7 +77,6 @@ private struct ProductionLauncherView: View {
                         launchLink(
                             title: "Master Production",
                             subtitle: "Control the production",
-                            symbol: "rectangle.3.group",
                             destination: IOSHubRoleView(),
                             fill: StudioLaunchPalette.blue,
                             border: StudioLaunchPalette.blue
@@ -84,14 +84,12 @@ private struct ProductionLauncherView: View {
                         launchLink(
                             title: "Remote Camera",
                             subtitle: "Join as a camera source",
-                            symbol: "video",
                             destination: RemoteCameraNodeView()
                         )
                         .padding(.top, 10)
                         launchLink(
                             title: "Photography",
                             subtitle: "Capture and design event photos",
-                            symbol: "camera",
                             destination: IOSPhotographyView(),
                             fill: StudioLaunchPalette.photography,
                             border: StudioLaunchPalette.photography
@@ -114,7 +112,6 @@ private struct ProductionLauncherView: View {
                         .padding(.top, 14)
                         .padding(.bottom, 12)
                 }
-                .frame(maxWidth: 560)
                 .padding(.horizontal, 22)
                 .frame(maxWidth: .infinity)
             }
@@ -128,28 +125,19 @@ private struct ProductionLauncherView: View {
     private func launchLink<Destination: View>(
         title: String,
         subtitle: String,
-        symbol: String,
         destination: Destination,
         fill: Color = StudioLaunchPalette.panel,
         border: Color = StudioLaunchPalette.border
     ) -> some View {
         NavigationLink(destination: destination) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 14, weight: .bold))
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .opacity(0.82)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .opacity(0.7)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: .bold))
+                Text("· \(subtitle)")
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
             }
             .foregroundColor(StudioLaunchPalette.text)
             .padding(.horizontal, 14)
@@ -178,41 +166,87 @@ private enum StudioLaunchPalette {
 
 private struct IOSStudioSettingsView: View {
     @StateObject private var accountManager = StudioAccountManager()
+    @StateObject private var productionSettings = ProductionSettingsManager()
+    @StateObject private var productionAudio = MasterProductionAudio()
+    @StateObject private var productionAI = ProductionAIManager()
+    @StateObject private var publishingManager = ProgramPublishingManager()
+    @Environment(\.dismiss) private var dismiss
     @State private var loginEmail = ""
     @State private var loginPassword = ""
+    @State private var feedbackMessage = ""
+    @State private var destinationName = ""
+    @State private var destinationServerURL = ""
+    @State private var destinationStreamKey = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                GroupBox("About SMSTUDIO") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Sinteki Multicam Studio")
-                            .font(.headline)
-                        Text("Built for live production and remote cameras.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        VStack(spacing: 0) {
+            HStack {
+                Text("Settings")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundColor(StudioLaunchPalette.text)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                Button("Done") { dismiss() }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(StudioLaunchPalette.text)
+                    .frame(width: 68, height: 44)
+                    .background(StudioLaunchPalette.panel)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(StudioLaunchPalette.border, lineWidth: 1)
+                    )
+            }
+            .padding(.vertical, 8)
 
-                GroupBox("Account and subscription") {
-                    VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    settingsCard("About SMStudio") {
+                        Text("Sinteki Multicam Studio")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(StudioLaunchPalette.text)
+                        Text("Built for live production and remote cameras.")
+                            .font(.system(size: 12))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                    }
+
+                    settingsCard("Feedback & suggestions") {
+                        Text("Share an idea or report an issue with SMStudio.")
+                            .font(.system(size: 12))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                        TextField("Your feedback", text: $feedbackMessage)
+                            .textFieldStyle(.roundedBorder)
+                        settingsButton("Send feedback", primary: true) {
+                            accountManager.submitFeedback(
+                                category: "ios",
+                                email: loginEmail,
+                                message: feedbackMessage
+                            )
+                        }
+                        .disabled(feedbackMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        if let error = accountManager.errorMessage {
+                            settingsMessage(error, color: .red)
+                        }
+                    }
+
+                    settingsCard("Subscriptions & payments") {
                         Text(accountManager.status)
-                            .font(.headline)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(StudioLaunchPalette.text)
                         if let email = accountManager.account?.email {
-                            Text(email).foregroundColor(.secondary)
+                            Text(email)
+                                .font(.system(size: 12))
+                                .foregroundColor(StudioLaunchPalette.muted)
                             Text(accountManager.entitlements.hasPremium
                                  ? "Premium or trial active"
                                  : "Free account")
-                                .font(.caption)
-                            Button("Refresh account status") {
+                                .font(.system(size: 11))
+                                .foregroundColor(StudioLaunchPalette.muted)
+                            settingsButton("Refresh account status") {
                                 accountManager.refreshSession()
                             }
-                            .buttonStyle(.bordered)
-                            Button("Sign out", role: .destructive) {
+                            settingsButton("Sign out") {
                                 accountManager.logout()
                             }
-                            .buttonStyle(.bordered)
                         } else {
                             TextField("Email", text: $loginEmail)
                                 .textContentType(.emailAddress)
@@ -221,18 +255,18 @@ private struct IOSStudioSettingsView: View {
                             SecureField("Password", text: $loginPassword)
                                 .textContentType(.password)
                                 .textFieldStyle(.roundedBorder)
-                            Button("Sign in") {
+                            settingsButton("Sign in", primary: true) {
                                 accountManager.login(email: loginEmail, password: loginPassword)
                             }
-                            .buttonStyle(.borderedProminent)
                         }
-                        Button("Load subscription options") {
+                        settingsButton("Subscription options") {
                             accountManager.loadPlans()
                         }
-                        .buttonStyle(.bordered)
                         ForEach(accountManager.plans) { plan in
                             HStack {
-                                Text(plan.name).font(.caption)
+                                Text(plan.name)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(StudioLaunchPalette.text)
                                 Spacer()
                                 Button("Subscribe") {
                                     accountManager.createCheckout(plan: plan) { url in
@@ -247,28 +281,282 @@ private struct IOSStudioSettingsView: View {
                                     }
                                 }
                                 .buttonStyle(.bordered)
+                                .tint(StudioLaunchPalette.cyan)
                                 .disabled(accountManager.checkoutPending)
                             }
                         }
+                        if let checkoutStatus = accountManager.checkoutStatus {
+                            settingsMessage(checkoutStatus)
+                        }
                         if let error = accountManager.errorMessage {
-                            Text(error).font(.caption).foregroundColor(.red)
+                            settingsMessage(error, color: .red)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    settingsCard("Production") {
+                        Text("Video format applies to the program, recordings, and streaming.")
+                            .font(.system(size: 11))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                        Picker("Resolution", selection: Binding(
+                            get: {
+                                "\(productionSettings.preferences.resolutionWidth)x\(productionSettings.preferences.resolutionHeight)"
+                            },
+                            set: { value in
+                                productionSettings.preferences.resolutionWidth =
+                                    value == "1280x720" ? 1280 : 1920
+                                productionSettings.preferences.resolutionHeight =
+                                    value == "1280x720" ? 720 : 1080
+                            }
+                        )) {
+                            Text("720p").tag("1280x720")
+                            Text("1080p").tag("1920x1080")
+                        }
+                        .pickerStyle(.segmented)
+                        Stepper(
+                            "Frame rate: \(productionSettings.preferences.frameRate) fps",
+                            value: $productionSettings.preferences.frameRate,
+                            in: 24...30
+                        )
+                        Toggle(
+                            "Local camera mirror",
+                            isOn: $productionSettings.preferences.localMirrorEnabled
+                        )
+                        Toggle(
+                            "Graphics by default",
+                            isOn: $productionSettings.preferences.graphicsEnabled
+                        )
+                        Toggle(
+                            "Camera autopilot",
+                            isOn: $productionSettings.preferences.autopilotEnabled
+                        )
+                        Toggle(
+                            "Monitor audio",
+                            isOn: $productionSettings.preferences.monitorAudioEnabled
+                        )
+                        settingsButton("Save settings", primary: true) {
+                            productionSettings.save()
+                        }
+                        settingsButton("Reset to defaults") {
+                            productionSettings.reset()
+                        }
+                        if let error = productionSettings.errorMessage {
+                            settingsMessage(error, color: .red)
+                        }
+                    }
+
+                    settingsCard("Video recording") {
+                        Text("Production recordings, livestreams, and manual clips share one H.264 video and AAC audio encoder. This avoids duplicate encoding; local recordings use the current production audio mix and are saved as MP4.")
+                            .font(.system(size: 11))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                    }
+
+                    settingsCard("Microphone audio") {
+                        Text("Noise reduction is applied to the shared production microphone signal before it reaches recording, clips, and live audio consumers.")
+                            .font(.system(size: 11))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                        Toggle("Noise reduction", isOn: $productionAudio.noiseReductionEnabled)
+                        Picker("Suppression backend", selection: $productionAudio.noiseSuppressionMode) {
+                            ForEach(AudioNoiseSuppressionMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(!productionAudio.noiseReductionEnabled)
+                        Toggle("Limiter", isOn: $productionAudio.limiterEnabled)
+                        Toggle("Noise gate", isOn: $productionAudio.noiseGateEnabled)
+                        Toggle("Compressor", isOn: $productionAudio.compressorEnabled)
+                        Text(productionAudio.noiseSuppressionStatus.message)
+                            .font(.system(size: 10))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                    }
+
+                    settingsCard("AI production assistant") {
+                        Text("When enabled, production audio is sent to the selected provider for live interpretation. This may use mobile data and incur provider charges.")
+                            .font(.system(size: 11))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                        Picker("AI assistant", selection: $productionAI.provider) {
+                            ForEach(ProductionAIProvider.allCases) { provider in
+                                Text(provider.title).tag(provider)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        if productionAI.provider != .off {
+                            SecureField("Provider API key", text: $productionAI.apiKey)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        Toggle("Analyze production audio", isOn: $productionAI.audioAnalysisEnabled)
+                        Toggle("Allow Bible actions", isOn: $productionAI.allowsBibleActions)
+                        Toggle("Allow clear actions", isOn: $productionAI.allowsClearActions)
+                        Toggle("Allow sermon points", isOn: $productionAI.allowsSermonPoints)
+                        Toggle("Allow camera autopilot", isOn: $productionAI.allowsAutocam)
+                        HStack(spacing: 8) {
+                            settingsButton("Start AI", primary: true) {
+                                productionAI.start()
+                            }
+                            settingsButton("Stop AI") {
+                                productionAI.stop()
+                            }
+                        }
+                        settingsMessage(productionAI.status)
+                        if let error = productionAI.errorMessage {
+                            settingsMessage(error, color: .red)
+                        }
+                    }
+
+                    settingsCard("Streaming destinations") {
+                        Text("RTMP/RTMPS URLs and stream keys are stored securely on this device.")
+                            .font(.system(size: 11))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                        ForEach(publishingManager.destinations) { destination in
+                            HStack {
+                                Button(destination.name) {
+                                    destinationName = destination.name
+                                    destinationServerURL = destination.serverURL
+                                    destinationStreamKey = ""
+                                    publishingManager.selectedDestinationID = destination.id
+                                }
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(StudioLaunchPalette.cyan)
+                                .lineLimit(1)
+                                Spacer(minLength: 6)
+                                Button("Delete", role: .destructive) {
+                                    do {
+                                        try publishingManager.deleteDestination(destination)
+                                    } catch {
+                                        publishingManager.reportConfigurationError(error)
+                                    }
+                                }
+                                .font(.system(size: 11, weight: .medium))
+                            }
+                            Text(destination.serverURL)
+                                .font(.system(size: 10))
+                                .foregroundColor(StudioLaunchPalette.muted)
+                                .lineLimit(1)
+                        }
+                        TextField("Destination name", text: $destinationName)
+                            .textContentType(.name)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("RTMP or RTMPS server URL", text: $destinationServerURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .textFieldStyle(.roundedBorder)
+                        SecureField("Stream key", text: $destinationStreamKey)
+                            .textFieldStyle(.roundedBorder)
+                        HStack(spacing: 8) {
+                            settingsButton("Add destination") {
+                                publishingManager.selectedDestinationID = nil
+                                destinationName = ""
+                                destinationServerURL = ""
+                                destinationStreamKey = ""
+                            }
+                            settingsButton("Save credentials securely", primary: true) {
+                                do {
+                                    try publishingManager.saveDestination(
+                                        name: destinationName,
+                                        serverURL: destinationServerURL,
+                                        streamKey: destinationStreamKey
+                                    )
+                                    destinationStreamKey = ""
+                                } catch {
+                                    publishingManager.reportConfigurationError(error)
+                                }
+                            }
+                        }
+                        if let error = publishingManager.errorMessage {
+                            settingsMessage(error, color: .red)
+                        }
+                    }
+
+                    settingsCard("Permissions & device") {
+                        Text("Camera and microphone access are managed by iOS for production and remote camera.")
+                            .font(.system(size: 12))
+                            .foregroundColor(StudioLaunchPalette.muted)
+                        settingsButton("Open device app settings") {
+                            guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                                accountManager.errorMessage = "Unable to open device settings."
+                                return
+                            }
+                            UIApplication.shared.open(url)
+                        }
+                    }
                 }
+                .padding(.bottom, 16)
             }
-            .padding(16)
         }
+        .padding(.horizontal, 18)
+        .padding(.top, 24)
         .background(StudioLaunchPalette.background.ignoresSafeArea())
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { accountManager.restoreSession() }
+        .navigationBarHidden(true)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            accountManager.restoreSession()
+            publishingManager.maxDestinationCountProvider = {
+                accountManager.entitlements.maxStreamingDestinations
+            }
+            publishingManager.selectedDestinationID = nil
+        }
+        .onDisappear { productionAI.stop() }
+    }
+
+    private func settingsCard<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(StudioLaunchPalette.text)
+                .padding(.bottom, 2)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(StudioLaunchPalette.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(StudioLaunchPalette.border, lineWidth: 1)
+        )
+    }
+
+    private func settingsButton(
+        _ title: String,
+        primary: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(StudioLaunchPalette.text)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(primary ? StudioLaunchPalette.blue : StudioLaunchPalette.panel)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(
+                            primary ? StudioLaunchPalette.blue : StudioLaunchPalette.border,
+                            lineWidth: 1
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingsMessage(_ value: String, color: Color = StudioLaunchPalette.muted) -> some View {
+        Text(value)
+            .font(.system(size: 10))
+            .foregroundColor(color)
     }
 }
 
 private struct IOSPhotographyView: View {
     @StateObject private var accountManager: StudioAccountManager
     @StateObject private var photographyManager: PhotographyManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingFilterPicker = false
+    @State private var showingTemplateEditor = false
+    @State private var showingGallery = false
 
     init() {
         let accountManager = StudioAccountManager()
@@ -281,100 +569,487 @@ private struct IOSPhotographyView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Capture and design branded event photos.")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-
+        GeometryReader { geometry in
+            ZStack {
+                Color.black
                 if accountManager.entitlements.hasPremium {
-                    GroupBox("Camera") {
-                        VStack(alignment: .leading, spacing: 10) {
+                    PhotographyPreviewRepresentable(
+                        previewView: photographyManager.previewView
+                    )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    PhotographyTemplatePreviewOverlay(manager: photographyManager)
+
+                    if let error = photographyManager.errorMessage {
+                        Text(error)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(10)
+                            .background(Color.red.opacity(0.82))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .padding(.top, max(geometry.safeAreaInsets.top, 20) + 68)
+                    }
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "camera")
+                            .font(.system(size: 34, weight: .medium))
+                            .foregroundColor(StudioLaunchPalette.cyan)
+                        Text("Photography is available to Premium users.")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(StudioLaunchPalette.text)
+                            .multilineTextAlignment(.center)
+                        NavigationLink(destination: IOSStudioSettingsView()) {
+                            Text("View premium options")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(StudioLaunchPalette.text)
+                                .padding(.horizontal, 18)
+                                .frame(height: 44)
+                                .background(StudioLaunchPalette.blue)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(StudioLaunchPalette.background)
+                }
+
+                VStack(spacing: 0) {
+                    HStack {
+                        photographyIconButton(
+                            "chevron.left",
+                            label: "Back to home",
+                            background: false
+                        ) {
+                            dismiss()
+                        }
+                        Spacer()
+                        if accountManager.entitlements.hasPremium
+                            && photographyManager.status != "Photography ready"
+                        {
                             Text(photographyManager.status)
-                                .font(.headline)
-                            Picker("Photo filter", selection: $photographyManager.selectedFilter) {
-                                ForEach(PhotographyFilter.allCases) { filter in
-                                    Text(filter.title).tag(filter)
-                                }
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(StudioLaunchPalette.text)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(Color.black.opacity(0.65))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, max(geometry.safeAreaInsets.top, 20) + 8)
+
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            Button {
+                                showingFilterPicker = true
+                            } label: {
+                                photographyToolbarIcon(
+                                    "camera.aperture",
+                                    title: "Photo effect"
+                                )
                             }
-                            .pickerStyle(.menu)
-                            HStack(spacing: 10) {
-                                Button("Start camera") { photographyManager.start() }
-                                    .buttonStyle(.borderedProminent)
-                                Button("Switch") { photographyManager.switchCamera() }
-                                    .buttonStyle(.bordered)
-                            }
-                            HStack(spacing: 10) {
-                                Button("Capture") { photographyManager.capture() }
-                                    .buttonStyle(.borderedProminent)
-                                Button("Stop") { photographyManager.stop() }
-                                    .buttonStyle(.bordered)
-                            }
-                            if let error = photographyManager.errorMessage {
-                                Text(error).font(.caption).foregroundColor(.red)
+                            .accessibilityLabel("Photo effect: \(photographyManager.selectedFilter.title)")
+
+                            Button {
+                                showingTemplateEditor = true
+                            } label: {
+                                photographyToolbarIcon(
+                                    "rectangle.on.rectangle",
+                                    title: "Event template"
+                                )
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
 
-                    GroupBox("Photo template") {
-                        PhotographyTemplateEditor(manager: photographyManager)
-                    }
+                        Spacer(minLength: 4)
 
-                    GroupBox("Recent photos") {
-                        if photographyManager.items.isEmpty {
-                            Text("Captured photos will appear here.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            ForEach(photographyManager.items.prefix(24)) { item in
-                                HStack(spacing: 10) {
-                                    if let image = UIImage(contentsOfFile: item.url.path) {
+                        Button {
+                            photographyManager.capture()
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.white)
+                                    .frame(width: 64, height: 64)
+                                    .overlay(Circle().stroke(StudioLaunchPalette.cyan, lineWidth: 2))
+                                Circle()
+                                    .fill(Color(red: 0.953, green: 0.961, blue: 0.973))
+                                    .frame(width: 52, height: 52)
+                                    .overlay(
+                                        Circle().stroke(
+                                            Color(red: 0.78, green: 0.81, blue: 0.85),
+                                            lineWidth: 1
+                                        )
+                                    )
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Take photo")
+                        .disabled(!accountManager.entitlements.hasPremium)
+
+                        Spacer(minLength: 4)
+
+                        HStack(spacing: 6) {
+                            Button {
+                                showingGallery = true
+                            } label: {
+                                ZStack(alignment: .bottomTrailing) {
+                                    photographyToolbarIcon(
+                                        "photo.on.rectangle",
+                                        title: "Photo gallery"
+                                    )
+                                    if let recent = photographyManager.items.first,
+                                       let image = UIImage(contentsOfFile: recent.url.path) {
                                         Image(uiImage: image)
                                             .resizable()
                                             .scaledToFill()
-                                            .frame(width: 64, height: 64)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                            .frame(width: 22, height: 22)
+                                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 5)
+                                                    .stroke(Color.white, lineWidth: 1)
+                                            )
+                                            .offset(x: 2, y: 2)
                                     }
-                                    Text(item.url.lastPathComponent)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Button(role: .destructive) {
-                                        photographyManager.delete(item)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .accessibilityLabel("Delete \(item.url.lastPathComponent)")
                                 }
                             }
-                        }
-                    }
-                } else {
-                    GroupBox("Premium feature") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Photography is available to Premium users.")
-                            NavigationLink(destination: IOSStudioSettingsView()) {
-                                Label("View premium options", systemImage: "star")
-                                    .frame(maxWidth: .infinity)
+                            .accessibilityLabel("Open photo gallery")
+
+                            Button {
+                                photographyManager.switchCamera()
+                            } label: {
+                                photographyToolbarIcon(
+                                    "camera.rotate",
+                                    title: "Switch camera"
+                                )
                             }
-                            .buttonStyle(.borderedProminent)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, max(geometry.safeAreaInsets.bottom, 16) + 16)
                 }
+                .frame(width: geometry.size.width, height: geometry.size.height)
             }
-            .padding(16)
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .background(StudioLaunchPalette.background.ignoresSafeArea())
-        .navigationTitle("Photography")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Color.black.ignoresSafeArea())
+        .ignoresSafeArea()
+        .navigationBarHidden(true)
+        .preferredColorScheme(.dark)
         .onAppear {
             accountManager.restoreSession()
             photographyManager.refresh()
+            if accountManager.entitlements.hasPremium {
+                photographyManager.start()
+            }
         }
         .onDisappear { photographyManager.stop() }
+        .onChange(of: accountManager.entitlements.hasPremium) { hasPremium in
+            if hasPremium {
+                photographyManager.start()
+            } else {
+                photographyManager.stop()
+            }
+        }
+        .sheet(isPresented: $showingFilterPicker) {
+            NavigationView {
+                List {
+                    ForEach(PhotographyFilter.allCases) { filter in
+                        Button {
+                            photographyManager.selectedFilter = filter
+                            showingFilterPicker = false
+                        } label: {
+                            HStack {
+                                Text(filter.title)
+                                    .foregroundColor(StudioLaunchPalette.text)
+                                Spacer()
+                                if photographyManager.selectedFilter == filter {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(StudioLaunchPalette.cyan)
+                                }
+                            }
+                        }
+                        .listRowBackground(StudioLaunchPalette.panel)
+                    }
+                }
+                .background(StudioLaunchPalette.background)
+                .navigationTitle("Photo FX")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingFilterPicker = false }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showingTemplateEditor) {
+            NavigationView {
+                ScrollView {
+                    PhotographyTemplateEditor(manager: photographyManager)
+                        .padding(16)
+                }
+                .background(StudioLaunchPalette.background)
+                .navigationTitle("Event photo template")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingTemplateEditor = false }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showingGallery) {
+            PhotographyGalleryView(manager: photographyManager)
+        }
+    }
+
+    private func photographyToolbarIcon(_ symbol: String, title: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundColor(StudioLaunchPalette.text)
+            .frame(width: 48, height: 48)
+            .background(Color.black.opacity(0.68))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(StudioLaunchPalette.border, lineWidth: 1)
+            )
+            .accessibilityLabel(title)
+    }
+
+    private func photographyIconButton(
+        _ symbol: String,
+        label: String,
+        background: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(StudioLaunchPalette.text)
+                .frame(width: 52, height: 52)
+                .background(background ? Color.black.opacity(0.45) : .clear)
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct PhotographyGalleryView: View {
+    @ObservedObject var manager: PhotographyManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedPhoto: PhotographyItem?
+    private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if manager.items.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 36))
+                        Text("No photos yet")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Captured photos will appear here.")
+                            .font(.system(size: 12))
+                    }
+                    .foregroundColor(StudioLaunchPalette.muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(manager.items.prefix(250)) { item in
+                                Button {
+                                    selectedPhoto = item
+                                } label: {
+                                    Group {
+                                        if let image = UIImage(contentsOfFile: item.url.path) {
+                                            Image(uiImage: image)
+                                                .resizable()
+                                                .scaledToFill()
+                                        } else {
+                                            Color.black
+                                        }
+                                    }
+                                    .frame(height: 112)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Preview \(item.url.lastPathComponent)")
+                            }
+                        }
+                        .padding(12)
+                    }
+                }
+            }
+            .background(StudioLaunchPalette.background)
+            .navigationTitle("Photography gallery")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Back to camera") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { manager.stop() }
+        .onDisappear {
+            if manager.hasPremiumProvider() {
+                manager.start()
+            }
+        }
+        .sheet(item: $selectedPhoto) { item in
+            NavigationView {
+                Group {
+                    if let image = UIImage(contentsOfFile: item.url.path) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "photo")
+                                .font(.system(size: 32))
+                            Text("This image could not be loaded.")
+                                .font(.system(size: 13))
+                        }
+                        .foregroundColor(StudioLaunchPalette.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+                .navigationTitle(item.url.lastPathComponent)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { selectedPhoto = nil }
+                    }
+                    ToolbarItem(placement: .destructiveAction) {
+                        Button("Delete", role: .destructive) {
+                            manager.delete(item)
+                            selectedPhoto = nil
+                        }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+    }
+}
+
+private struct PhotographyTemplatePreviewOverlay: View {
+    @ObservedObject var manager: PhotographyManager
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let template = manager.selectedTemplate
+            ZStack {
+                if template.frame {
+                    RoundedRectangle(cornerRadius: 2)
+                        .stroke(accentColor(template.accent), lineWidth: max(2, size.width * 0.008))
+                        .padding(size.width * 0.035)
+                }
+
+                previewText(
+                    template.name,
+                    size: size.height * 0.034 * CGFloat(template.nameScale),
+                    color: .white,
+                    opacity: 1,
+                    rotation: 0
+                )
+                .position(
+                    x: size.width * CGFloat(template.nameX),
+                    y: size.height * CGFloat(template.nameY)
+                )
+
+                previewText(
+                    template.headline,
+                    size: size.height * 0.060 * CGFloat(template.headlineScale),
+                    color: accentColor(template.accent),
+                    opacity: Double(template.headlineOpacity),
+                    rotation: Double(template.headlineRotation)
+                )
+                .position(
+                    x: size.width * CGFloat(template.headlineX),
+                    y: size.height * CGFloat(template.headlineY)
+                )
+
+                previewText(
+                    template.subheadline,
+                    size: size.height * 0.034 * CGFloat(template.subheadlineScale),
+                    color: .white,
+                    opacity: Double(template.subheadlineOpacity),
+                    rotation: Double(template.subheadlineRotation)
+                )
+                .position(
+                    x: size.width * CGFloat(template.subheadlineX),
+                    y: size.height * CGFloat(template.subheadlineY)
+                )
+
+                if let image = manager.logoImage(for: template.logoUri) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: size.width * 0.22 * CGFloat(template.logoScale))
+                        .rotationEffect(.degrees(Double(template.logoRotation)))
+                        .opacity(Double(template.logoOpacity))
+                        .position(
+                            x: size.width * CGFloat(template.logoX),
+                            y: size.height * CGFloat(template.logoY)
+                        )
+                }
+
+                ForEach(template.additionalLogos) { logo in
+                    if let image = manager.logoImage(for: logo.uri) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: size.width * 0.22 * CGFloat(logo.scale))
+                            .rotationEffect(.degrees(Double(logo.rotation)))
+                            .opacity(Double(logo.opacity))
+                            .position(
+                                x: size.width * CGFloat(logo.x),
+                                y: size.height * CGFloat(logo.y)
+                            )
+                    }
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func previewText(
+        _ value: String,
+        size: CGFloat,
+        color: Color,
+        opacity: Double,
+        rotation: Double
+    ) -> some View {
+        Text(value)
+            .font(.system(size: max(14, size), weight: .bold))
+            .foregroundColor(color)
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
+            .shadow(color: .black, radius: 5, x: 1, y: 2)
+            .opacity(opacity)
+            .rotationEffect(.degrees(rotation))
+    }
+
+    private func accentColor(_ value: Int) -> Color {
+        let bits = UInt32(bitPattern: Int32(truncatingIfNeeded: value))
+        return Color(
+            red: Double((bits >> 16) & 0xff) / 255,
+            green: Double((bits >> 8) & 0xff) / 255,
+            blue: Double(bits & 0xff) / 255
+        )
     }
 }
 
@@ -542,8 +1217,10 @@ private enum MasterConsolePanel: String, Identifiable {
     case audio
     case publishing
     case graphics
+    case effects
     case bible
     case recording
+    case clips
     case settings
     case all
 
@@ -555,8 +1232,10 @@ private enum MasterConsolePanel: String, Identifiable {
         case .audio: return "Production audio"
         case .publishing: return "Streaming destinations"
         case .graphics: return "Program graphics"
+        case .effects: return "Master camera FX"
         case .bible: return "Bible overlay"
         case .recording: return "Recordings and clips"
+        case .clips: return "Clip library"
         case .settings: return "Capture settings"
         case .all: return "Master controls"
         }
@@ -577,6 +1256,7 @@ private struct IOSHubRoleView: View {
     @State private var performanceVisible = false
     @ObservedObject private var cameraManager: RemoteCameraSourceManager
     @ObservedObject private var localCamera: LocalCameraCapture
+    @ObservedObject private var masterCameraEffects: MasterCameraEffectsManager
     @ObservedObject private var compositionPipeline: ProgramCompositionPipeline
     @ObservedObject private var productionAudio: MasterProductionAudio
     @ObservedObject private var mediaCaptureManager: MasterMediaCaptureManager
@@ -594,6 +1274,8 @@ private struct IOSHubRoleView: View {
     @State private var showingProgramLayoutEditor = false
     @State private var editingGraphicsTemplate: GraphicsTemplate?
     @State private var showFavoriteTemplatesOnly = false
+    @State private var templateSearchText = ""
+    @State private var selectedTemplateCategory = "all"
     @State private var destinationName = ""
     @State private var destinationServerURL = ""
     @State private var destinationStreamKey = ""
@@ -628,6 +1310,7 @@ private struct IOSHubRoleView: View {
         _hub = StateObject(wrappedValue: hub)
         _cameraManager = ObservedObject(wrappedValue: hub.cameraManager)
         _localCamera = ObservedObject(wrappedValue: hub.localCamera)
+        _masterCameraEffects = ObservedObject(wrappedValue: hub.masterCameraEffects)
         _compositionPipeline = ObservedObject(wrappedValue: hub.compositionPipeline)
         _productionAudio = ObservedObject(wrappedValue: hub.productionAudio)
         _mediaCaptureManager = ObservedObject(wrappedValue: hub.mediaCaptureManager)
@@ -1006,7 +1689,7 @@ Image(systemName: "video.slash")
         .disabled(mediaCaptureManager.clipStatus == .finalizing)
 
         consoleActionButton("CLIPS") {
-          activeConsolePanel = .recording
+          activeConsolePanel = .clips
         }
 
         consoleActionButton(
@@ -1023,7 +1706,7 @@ Image(systemName: "video.slash")
         .disabled(hub.status == .stopping)
 
         consoleActionButton("FX") {
-          activeConsolePanel = .camera
+          activeConsolePanel = .effects
         }
         .frame(width: 48)
 
@@ -1334,6 +2017,8 @@ Image(systemName: "video.slash")
       Text("PERFORMANCE")
         .font(.system(size: 10, weight: .bold))
         .foregroundColor(StudioLaunchPalette.text)
+      Text("Program output: \(publishingManager.currentFPS) fps")
+      Text("Device thermal state: \(String(describing: ProcessInfo.processInfo.thermalState))")
       Text("Local camera: \(localCamera.status.title)")
       Text("Remote cameras: \(cameraManager.sources.count)")
       Text("Program: \(compositionPipeline.status)")
@@ -1387,6 +2072,8 @@ Image(systemName: "video.slash")
       programPublishingSection
     case .graphics:
       graphicsAndTemplatesSection
+    case .effects:
+      masterCameraEffectsSection
     case .bible:
       bibleOverlaySection
     case .recording:
@@ -1394,6 +2081,8 @@ Image(systemName: "video.slash")
         recordingAndClipsSection
         mediaLibrarySection
       }
+    case .clips:
+      clipsLibraryPanel
     case .settings:
       productionSettingsSection
     case .all:
@@ -1731,9 +2420,6 @@ Image(systemName: "video.slash")
                 NavigationView {
                     MediaPlaybackView(item: item)
                         .navigationTitle(item.displayName)
-                        .sheet(item: $editingGraphicsTemplate) { template in
-                            GraphicsTemplateEditorView(template: template, manager: graphicsManager)
-                        }
                         .sheet(isPresented: $showingProgramLayoutEditor) {
                             ProgramLayoutEditor(pipeline: compositionPipeline)
                         }
@@ -2142,7 +2828,36 @@ Image(systemName: "video.slash")
     private var graphicsAndTemplatesSection: some View {
         GroupBox("Graphics and templates") {
             VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    TextField("Search templates", text: $templateSearchText)
+                        .textFieldStyle(.roundedBorder)
+                    Menu {
+                        Button("All categories") { selectedTemplateCategory = "all" }
+                        ForEach(GraphicsTemplateCategory.allCases) { category in
+                            Button(category.title) {
+                                selectedTemplateCategory = category.rawValue
+                            }
+                        }
+                    } label: {
+                        Label(
+                            selectedTemplateCategory == "all"
+                                ? "Category"
+                                : GraphicsTemplateCategory(rawValue: selectedTemplateCategory)?.title
+                                    ?? selectedTemplateCategory,
+                            systemImage: "line.3.horizontal.decrease"
+                        )
+                    }
+                }
                 Toggle("Favorites only", isOn: $showFavoriteTemplatesOnly)
+                Button {
+                    editingGraphicsTemplate = GraphicsTemplate(
+                        id: "builtin:new",
+                        title: "New template"
+                    )
+                } label: {
+                    Label("Create template", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
                 if let preview = graphicsManager.previewTemplate {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Preview only · not included in program output")
@@ -2159,9 +2874,7 @@ Image(systemName: "video.slash")
                         .buttonStyle(.bordered)
                     }
                 }
-                ForEach(graphicsManager.library.filter {
-                    !showFavoriteTemplatesOnly || graphicsManager.isFavorite($0)
-                }) { template in
+                ForEach(filteredGraphicsTemplates) { template in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 10) {
                             GraphicsTemplateThumbnailView(
@@ -2317,6 +3030,19 @@ Image(systemName: "video.slash")
                         .font(.caption)
                 }
             }
+        }
+    }
+
+    private var filteredGraphicsTemplates: [GraphicsTemplate] {
+        graphicsManager.library.filter { template in
+            let matchesFavorite = !showFavoriteTemplatesOnly || graphicsManager.isFavorite(template)
+            let matchesCategory = selectedTemplateCategory == "all"
+                || template.category == selectedTemplateCategory
+            let query = templateSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let matchesSearch = query.isEmpty
+                || template.title.localizedCaseInsensitiveContains(query)
+                || template.category.localizedCaseInsensitiveContains(query)
+            return matchesFavorite && matchesCategory && matchesSearch
         }
     }
 
@@ -2880,6 +3606,95 @@ Image(systemName: "video.slash")
                     items: mediaCaptureManager.library.clips
                 )
             }
+        }
+    }
+
+    private var clipsLibraryPanel: some View {
+        GroupBox("Clips") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("\(mediaCaptureManager.library.clips.count) clips")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button {
+                        mediaCaptureManager.library.refresh()
+                        mediaCatalogManager.refresh()
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                if let error = mediaCaptureManager.library.errorMessage
+                    ?? mediaCatalogManager.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+                mediaLibrarySection(
+                    title: "Clips",
+                    items: mediaCaptureManager.library.clips
+                )
+            }
+        }
+    }
+
+    private var masterCameraEffectsSection: some View {
+        GroupBox("Master camera FX") {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Enable effects on Program CAM 1", isOn: $masterCameraEffects.isEnabled)
+                Text("Effects are applied to the local Master camera's program feed.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                    ForEach(["Natural", "Warm", "Vintage", "Monochrome"], id: \.self) { look in
+                        Button(look) {
+                            masterCameraEffects.selectLook(look)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    }
+                }
+                Toggle(
+                    "Automatic low-light enhancement",
+                    isOn: $masterCameraEffects.settings.automaticLowLight
+                )
+                masterEffectSlider("Brightness", keyPath: \.brightness, range: -1...1)
+                masterEffectSlider("Contrast", keyPath: \.contrast, range: 0...2)
+                masterEffectSlider("Highlights", keyPath: \.highlights, range: -1...1)
+                masterEffectSlider("Shadows", keyPath: \.shadows, range: -1...1)
+                masterEffectSlider("Saturation", keyPath: \.saturation, range: -1...1)
+                masterEffectSlider("Temperature", keyPath: \.temperature, range: -1...1)
+                masterEffectSlider("Vignette", keyPath: \.vignette, range: 0...1)
+                masterEffectSlider("Film grain", keyPath: \.filmGrain, range: 0...1)
+                Toggle("Monochrome", isOn: $masterCameraEffects.settings.monochrome)
+                if let error = masterCameraEffects.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+        }
+    }
+
+    private func masterEffectSlider(
+        _ title: String,
+        keyPath: WritableKeyPath<RemoteCameraEffectsSettings, Float>,
+        range: ClosedRange<Float>
+    ) -> some View {
+        let value = Binding<Double>(
+            get: { Double(masterCameraEffects.settings[keyPath: keyPath]) },
+            set: { masterCameraEffects.settings[keyPath: keyPath] = Float($0) }
+        )
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(String(format: "%.2f", value.wrappedValue))
+                    .monospacedDigit()
+                    .foregroundColor(.secondary)
+            }
+            Slider(value: value, in: Double(range.lowerBound)...Double(range.upperBound))
         }
     }
 
@@ -4018,131 +4833,180 @@ private struct RemoteCameraPreviewCard: View {
     }
 }
 
+private final class RemoteNodeLivePreviewView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+
+    var previewLayer: AVCaptureVideoPreviewLayer {
+        layer as! AVCaptureVideoPreviewLayer
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        configure()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configure()
+    }
+
+    private func configure() {
+        backgroundColor = .black
+        previewLayer.videoGravity = .resizeAspectFill
+    }
+}
+
+private struct RemoteNodeLivePreview: UIViewRepresentable {
+    let session: AVCaptureSession?
+
+    func makeUIView(context: Context) -> RemoteNodeLivePreviewView {
+        let view = RemoteNodeLivePreviewView()
+        view.previewLayer.session = session
+        return view
+    }
+
+    func updateUIView(_ uiView: RemoteNodeLivePreviewView, context: Context) {
+        uiView.previewLayer.session = session
+    }
+}
+
 private struct RemoteCameraNodeView: View {
     @StateObject private var model = RemoteCameraNodeViewModel()
+    @Environment(\.dismiss) private var dismiss
     @State private var pairingCode = ""
+    @State private var controlsVisible = true
+    @State private var cameraControlsExpanded = false
+    @State private var effectsExpanded = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                Image(systemName: "video.fill")
-                    .font(.system(size: 44))
-                    .foregroundColor(.accentColor)
-                Text(model.stateText)
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                TextField("Six-digit Master pairing code", text: $pairingCode)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: pairingCode) { value in
-                        pairingCode = String(value.filter(\.isNumber).prefix(6))
-                    }
-                if let error = model.errorText {
-                    Text(error)
-                        .foregroundColor(.red)
-                        .multilineTextAlignment(.center)
-                }
-                Button(model.isActive ? "Stop Camera Node" : "Start Camera Node") {
-                    model.toggle(pairingCode: pairingCode)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(model.isActive ? .red : .accentColor)
-                .disabled(!model.isActive && pairingCode.count != 6)
+        GeometryReader { geometry in
+            let isPortrait = geometry.size.height > geometry.size.width
+            let canvasWidth = isPortrait ? geometry.size.height : geometry.size.width
+            let canvasHeight = isPortrait ? geometry.size.width : geometry.size.height
 
-                GroupBox("Camera controls") {
-                    if let capabilities = model.cameraCapabilities {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("\(capabilities.deviceName) · ISO \(Int(capabilities.isoRange.lowerBound))–\(Int(capabilities.isoRange.upperBound))")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            effectSlider(
-                                "Zoom",
-                                value: Binding(
-                                    get: { model.cameraControls.zoom },
-                                    set: { model.cameraControls.zoom = $0 }
-                                ),
-                                range: capabilities.zoomRange
-                            )
-                            effectSlider(
-                                "Exposure compensation",
-                                value: Binding(
-                                    get: { model.cameraControls.exposureCompensation },
-                                    set: { model.cameraControls.exposureCompensation = $0 }
-                                ),
-                                range: capabilities.exposureCompensationRange
-                            )
-                            Toggle("Manual ISO and shutter",
-                                   isOn: $model.cameraControls.manualExposureEnabled)
-                                .disabled(capabilities.shutterDenominators.isEmpty)
-                            Toggle("Lock exposure",
-                                   isOn: $model.cameraControls.exposureLocked)
-                                .disabled(!capabilities.exposureLockAvailable
-                                    || model.cameraControls.manualExposureEnabled)
-                            if model.cameraControls.manualExposureEnabled,
-                               !capabilities.shutterDenominators.isEmpty {
-                                effectSlider(
-                                    "ISO",
-                                    value: $model.cameraControls.iso,
-                                    range: capabilities.isoRange
-                                )
-                                Picker("Shutter speed",
-                                       selection: $model.cameraControls.shutterDenominator) {
-                                    ForEach(capabilities.shutterDenominators, id: \.self) { denominator in
-                                        Text("1/\(denominator) s").tag(denominator)
-                                    }
-                                }
-                            }
-                            Toggle("Manual focus", isOn: $model.cameraControls.manualFocusEnabled)
-                                .disabled(!capabilities.manualFocusAvailable)
-                            Toggle("Lock focus",
-                                   isOn: $model.cameraControls.focusLocked)
-                                .disabled(!capabilities.focusLockAvailable
-                                    || model.cameraControls.manualFocusEnabled)
-                            Button("Focus once") { model.focusOnce() }
-                                .buttonStyle(.bordered)
-                                .disabled(model.cameraControls.manualFocusEnabled
-                                    || model.cameraControls.focusLocked)
-                            if model.cameraControls.manualFocusEnabled {
-                                effectSlider(
-                                    "Focus position",
-                                    value: $model.cameraControls.focusPosition,
-                                    range: 0...1
-                                )
-                            }
-                            Picker("White balance",
-                                   selection: $model.cameraControls.whiteBalancePreset) {
-                                ForEach(RemoteCameraWhiteBalancePreset.allCases.filter {
-                                    $0 == .auto || capabilities.manualWhiteBalanceAvailable
-                                }) { preset in
-                                    Text(preset.title).tag(preset)
-                                }
-                            }
-                            if model.cameraControls.whiteBalancePreset == .manualKelvin {
-                                VStack(alignment: .leading) {
-                                    Text("White balance: \(model.cameraControls.whiteBalanceKelvin) K")
-                                        .font(.caption)
-                                    Slider(
-                                        value: Binding(
-                                            get: { Double(model.cameraControls.whiteBalanceKelvin) },
-                                            set: { model.cameraControls.whiteBalanceKelvin = Int($0) }
-                                        ),
-                                        in: 2000...10000,
-                                        step: 100
-                                    )
-                                }
-                            }
-                            Text("Controls apply on this device. Android-compatible SRT carries media, not camera-control commands.")
-                                .font(.footnote)
-                                .foregroundColor(.secondary)
-                        }
-                    } else {
-                        Text("Camera capability probing is available after the node starts.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+            ZStack {
+                RemoteNodeLivePreview(session: model.previewSession)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .background(Color.black)
+                    .onTapGesture(count: 2) { controlsVisible.toggle() }
+                    .onTapGesture { model.focusOnce() }
+
+                if model.previewSession == nil {
+                    VStack(spacing: 10) {
+                        Image(systemName: "video.slash")
+                            .font(.system(size: 34))
+                        Text("REMOTE CAMERA")
+                            .font(.system(size: 13, weight: .bold))
+                            .tracking(1.2)
+                        Text("Enter the Master pairing code to preview and connect.")
+                            .font(.system(size: 11))
                     }
+                    .foregroundColor(.white.opacity(0.78))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
                 }
+
+                if controlsVisible {
+                    ZStack(alignment: .top) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(model.stateText.uppercased())
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(model.isActive ? .green : .white)
+                                Text(model.cameraCapabilities?.deviceName ?? "CAMERA NODE")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.72))
+                                if let error = model.errorText {
+                                    Text(error)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(.red)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Spacer(minLength: 10)
+                            remoteCameraControlPanel
+                                .frame(width: 252, height: max(220, canvasHeight * 0.72))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                    }
+                    .frame(width: canvasWidth, height: canvasHeight)
+                    .rotationEffect(.degrees(isPortrait ? 90 : 0))
+                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                }
+            }
+            .background(Color.black)
+            .ignoresSafeArea()
+        }
+        .background(Color.black)
+        .navigationBarHidden(true)
+        .statusBarHidden()
+        .onDisappear { model.stop() }
+        .onChange(of: model.effects) { _ in model.applyEffects() }
+        .onChange(of: model.cameraControls) { _ in model.applyCameraControls() }
+    }
+
+    private var remoteCameraControlPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("REMOTE CAMERA")
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(0.5)
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .accessibilityLabel("Exit Remote Camera")
+                }
+                Divider()
+                Text("PAIR WITH MASTER")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(.secondary)
+                HStack(spacing: 7) {
+                    TextField("6-digit code", text: $pairingCode)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.body, design: .monospaced))
+                        .onChange(of: pairingCode) { value in
+                            pairingCode = String(value.filter { $0 >= "0" && $0 <= "9" }.prefix(6))
+                        }
+                    Button(model.isActive ? "STOP" : "CONNECT") {
+                        model.toggle(pairingCode: pairingCode)
+                    }
+                    .font(.system(size: 9, weight: .bold))
+                    .buttonStyle(.borderedProminent)
+                    .tint(model.isActive ? .red : StudioLaunchPalette.blue)
+                    .disabled(!model.isActive && pairingCode.count != 6)
+                }
+                HStack {
+                    Label("16:9", systemImage: "rectangle")
+                    Spacer()
+                    Text("1920 × 1080 · 30 FPS")
+                }
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.secondary)
+
                 if let capabilities = model.cameraCapabilities {
+                    Text(capabilities.deviceName.uppercased())
+                        .font(.system(size: 9, weight: .bold))
+                    effectSlider(
+                        "Zoom",
+                        value: Binding(
+                            get: { model.cameraControls.zoom },
+                            set: { model.cameraControls.zoom = $0 }
+                        ),
+                        range: capabilities.zoomRange
+                    )
+                    DisclosureGroup("PRO CAMERA CONTROLS", isExpanded: $cameraControlsExpanded) {
+                        cameraProfessionalControls(capabilities)
+                            .padding(.top, 6)
+                    }
                     RemoteCameraPresetPanel(
                         manager: model.cameraPresetManager,
                         deviceID: capabilities.deviceID,
@@ -4150,10 +5014,14 @@ private struct RemoteCameraNodeView: View {
                         onSave: model.saveCameraPreset,
                         onApply: model.applyCameraPreset
                     )
+                } else {
+                    Text("Camera controls become available after connecting.")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
                 }
 
-                GroupBox("Video effects") {
-                    VStack(alignment: .leading, spacing: 10) {
+                DisclosureGroup("FX", isExpanded: $effectsExpanded) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Toggle("Automatic low-light enhancement", isOn: $model.effects.automaticLowLight)
                         effectSlider("Brightness", value: $model.effects.brightness, range: -1...1)
                         effectSlider("Contrast", value: $model.effects.contrast, range: 0...2)
@@ -4170,14 +5038,79 @@ private struct RemoteCameraNodeView: View {
                         effectSlider("Vignette", value: $model.effects.vignette, range: 0...1)
                         Toggle("Monochrome", isOn: $model.effects.monochrome)
                     }
+                    .font(.system(size: 10))
+                    .padding(.top, 6)
                 }
             }
-            .padding(24)
+            .font(.system(size: 11))
+            .padding(12)
         }
-        .navigationTitle("Remote Camera Node")
-        .onDisappear { model.stop() }
-        .onChange(of: model.effects) { _ in model.applyEffects() }
-        .onChange(of: model.cameraControls) { _ in model.applyCameraControls() }
+        .background(Color.black.opacity(0.88))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(StudioLaunchPalette.border, lineWidth: 1)
+        )
+        .preferredColorScheme(.dark)
+        .sheet(item: $editingGraphicsTemplate) { template in
+          GraphicsTemplateEditorView(template: template, manager: graphicsManager)
+        }
+    }
+
+    @ViewBuilder
+    private func cameraProfessionalControls(
+        _ capabilities: RemoteCameraNodeCapabilities
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            effectSlider(
+                "Exposure compensation",
+                value: Binding(
+                    get: { model.cameraControls.exposureCompensation },
+                    set: { model.cameraControls.exposureCompensation = $0 }
+                ),
+                range: capabilities.exposureCompensationRange
+            )
+            Toggle("Manual ISO and shutter", isOn: $model.cameraControls.manualExposureEnabled)
+                .disabled(capabilities.shutterDenominators.isEmpty)
+            Toggle("Lock exposure", isOn: $model.cameraControls.exposureLocked)
+                .disabled(!capabilities.exposureLockAvailable || model.cameraControls.manualExposureEnabled)
+            if model.cameraControls.manualExposureEnabled,
+               !capabilities.shutterDenominators.isEmpty {
+                effectSlider("ISO", value: $model.cameraControls.iso, range: capabilities.isoRange)
+                Picker("Shutter speed", selection: $model.cameraControls.shutterDenominator) {
+                    ForEach(capabilities.shutterDenominators, id: \.self) { denominator in
+                        Text("1/\(denominator) s").tag(denominator)
+                    }
+                }
+            }
+            Toggle("Manual focus", isOn: $model.cameraControls.manualFocusEnabled)
+                .disabled(!capabilities.manualFocusAvailable)
+            Toggle("Lock focus", isOn: $model.cameraControls.focusLocked)
+                .disabled(!capabilities.focusLockAvailable || model.cameraControls.manualFocusEnabled)
+            Button("Focus once") { model.focusOnce() }
+                .buttonStyle(.bordered)
+                .disabled(model.cameraControls.manualFocusEnabled || model.cameraControls.focusLocked)
+            if model.cameraControls.manualFocusEnabled {
+                effectSlider("Focus position", value: $model.cameraControls.focusPosition, range: 0...1)
+            }
+            Picker("White balance", selection: $model.cameraControls.whiteBalancePreset) {
+                ForEach(RemoteCameraWhiteBalancePreset.allCases.filter {
+                    $0 == .auto || capabilities.manualWhiteBalanceAvailable
+                }) { preset in
+                    Text(preset.title).tag(preset)
+                }
+            }
+            if model.cameraControls.whiteBalancePreset == .manualKelvin {
+                effectSlider(
+                    "White balance (K)",
+                    value: Binding(
+                        get: { Float(model.cameraControls.whiteBalanceKelvin) },
+                        set: { model.cameraControls.whiteBalanceKelvin = Int($0) }
+                    ),
+                    range: 2000...10000
+                )
+            }
+        }
     }
 
     private func effectSlider(
@@ -4245,6 +5178,7 @@ private final class RemoteCameraNodeViewModel: NSObject, ObservableObject {
     @Published var effects = RemoteCameraEffectsSettings()
     @Published var cameraControls = RemoteCameraNodeControls()
     @Published private(set) var cameraCapabilities: RemoteCameraNodeCapabilities?
+    @Published private(set) var previewSession: AVCaptureSession?
     @Published var cameraPresetName = ""
     let cameraPresetManager = CameraPresetManager()
     private var node: RemoteCameraNode?
@@ -4256,6 +5190,11 @@ private final class RemoteCameraNodeViewModel: NSObject, ObservableObject {
         }
         let cameraNode = RemoteCameraNode()
         cameraNode.delegate = self
+        cameraNode.onPreviewSessionChanged = { [weak self] session in
+            DispatchQueue.main.async {
+                self?.previewSession = session
+            }
+        }
         cameraNode.updateEffects(effects)
         cameraNode.updateCameraControls(cameraControls)
         node = cameraNode
@@ -4270,6 +5209,7 @@ private final class RemoteCameraNodeViewModel: NSObject, ObservableObject {
         self.node = nil
         node.stop()
         isActive = false
+        previewSession = nil
         stateText = "Stopped"
     }
 

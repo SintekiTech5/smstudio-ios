@@ -35,6 +35,7 @@ final class MasterProductionHub: ObservableObject {
     @Published private(set) var errorMessage: String?
     let cameraManager = RemoteCameraSourceManager()
     let localCamera = LocalCameraCapture()
+    let masterCameraEffects = MasterCameraEffectsManager()
     let compositionPipeline = ProgramCompositionPipeline()
     let productionAudio = MasterProductionAudio()
     let mediaCaptureManager = MasterMediaCaptureManager()
@@ -162,7 +163,10 @@ final class MasterProductionHub: ObservableObject {
         }
         productionAudio.start()
         localCamera.onFrame = { [weak self] sampleBuffer in
-            self?.compositionPipeline.updateLocalFrame(sampleBuffer)
+            guard let self else { return }
+            self.compositionPipeline.updateLocalFrame(
+                self.masterCameraEffects.process(sampleBuffer)
+            )
         }
         localCamera.start()
         status = .starting

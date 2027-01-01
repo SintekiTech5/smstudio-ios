@@ -1,5 +1,7 @@
 import CoreImage
+import CoreMedia
 import CoreVideo
+import Combine
 import Foundation
 
 struct RemoteCameraEffectsSettings: Equatable {
@@ -43,6 +45,136 @@ final class RemoteCameraEffects {
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]
         ]
         CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &outputPool)
+    }
+
+    final class MasterCameraEffectsManager: ObservableObject {
+        private static var defaultSettings: RemoteCameraEffectsSettings {
+            var defaults = RemoteCameraEffectsSettings()
+            defaults.automaticLowLight = false
+            return defaults
+        }
+
+        @Published var isEnabled = false {
+            didSet {
+                processingLock.lock()
+                storedEnabled = isEnabled
+                processingLock.unlock()
+            }
+        }
+        @Published var settings = MasterCameraEffectsManager.defaultSettings {
+            didSet {
+                processingLock.lock()
+                storedSettings = settings
+                processor?.update(settings)
+                processingLock.unlock()
+            }
+        }
+        @Published private(set) var errorMessage: String?
+
+        private let processingLock = NSLock()
+        private var storedEnabled = false
+        private var storedSettings = MasterCameraEffectsManager.defaultSettings
+        private var processor: RemoteCameraEffects?
+        private var processorWidth = 0
+        private var processorHeight = 0
+        private var hasReportedFailure = false
+
+        func selectLook(_ look: String) {
+            var next = RemoteCameraEffectsSettings()
+            next.automaticLowLight = settings.automaticLowLight
+            switch look {
+            case "Warm":
+                next.temperature = 0.28
+                next.saturation = 0.08
+            case "Vintage":
+                next.temperature = 0.22
+                next.contrast = 0.9
+                next.saturation = -0.3
+                next.vignette = 0.35
+                next.filmGrain = 0.12
+            case "Monochrome":
+                next.monochrome = true
+            default:
+                isEnabled = false
+            }
+            settings = next
+            if look != "Natural" {
+                isEnabled = true
+            }
+        }
+
+        func process(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
+            guard let source = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+                return sampleBuffer
+            }
+            let width = CVPixelBufferGetWidth(source)
+            let height = CVPixelBufferGetHeight(source)
+
+            processingLock.lock()
+            guard storedEnabled else {
+                processingLock.unlock()
+                return sampleBuffer
+            }
+            if processor == nil || processorWidth != width || processorHeight != height {
+                processor = RemoteCameraEffects(width: width, height: height)
+                processorWidth = width
+                processorHeight = height
+            }
+            guard let processor else {
+                processingLock.unlock()
+                reportFailure("Master camera effects could not initialize.")
+                return sampleBuffer
+            }
+            let currentSettings = storedSettings
+            processor.update(currentSettings)
+            processingLock.unlock()
+
+            guard let output = processor.process(source) else {
+                reportFailure("Master camera effects could not process a camera frame.")
+                return sampleBuffer
+            }
+            var formatDescription: CMVideoFormatDescription?
+            guard CMVideoFormatDescriptionCreateForImageBuffer(
+                allocator: kCFAllocatorDefault,
+                imageBuffer: output,
+                formatDescriptionOut: &formatDescription
+            ) == noErr, let formatDescription else {
+                reportFailure("Master camera effects could not create the video format.")
+                return sampleBuffer
+            }
+            var timing = CMSampleTimingInfo(
+                duration: CMSampleBufferGetDuration(sampleBuffer),
+                presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+                decodeTimeStamp: CMSampleBufferGetDecodeTimeStamp(sampleBuffer)
+            )
+            var processedSample: CMSampleBuffer?
+            let status = CMSampleBufferCreateForImageBuffer(
+                allocator: kCFAllocatorDefault,
+                imageBuffer: output,
+                dataReady: true,
+                makeDataReadyCallback: nil,
+                refcon: nil,
+                formatDescription: formatDescription,
+                sampleTiming: &timing,
+                sampleBufferOut: &processedSample
+            )
+            guard status == noErr, let processedSample else {
+                reportFailure("Master camera effects could not create the processed sample.")
+                return sampleBuffer
+            }
+            return processedSample
+        }
+
+        private func reportFailure(_ message: String) {
+            processingLock.lock()
+            let shouldReport = !hasReportedFailure
+            hasReportedFailure = true
+            processingLock.unlock()
+            guard shouldReport else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.errorMessage = message
+            }
+        }
     }
 
     func update(_ settings: RemoteCameraEffectsSettings) {
@@ -255,3 +387,5 @@ final class RemoteCameraEffects {
         return x * x * (3 - 2 * x)
     }
 }
+
+typealias MasterCameraEffectsManager = RemoteCameraEffects.MasterCameraEffectsManager

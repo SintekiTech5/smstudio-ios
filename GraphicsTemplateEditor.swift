@@ -80,6 +80,16 @@ struct GraphicsTemplateEditorView: View {
             Form {
                 Section("Template") {
                     TextField("Title", text: $template.title)
+                    Picker("Category", selection: $template.category) {
+                        ForEach(GraphicsTemplateCategory.allCases) { category in
+                            Text(category.title).tag(category.rawValue)
+                        }
+                        if !GraphicsTemplateCategory.allCases.contains(where: {
+                            $0.rawValue == template.category
+                        }) {
+                            Text(template.category).tag(template.category)
+                        }
+                    }
                     Picker("Behavior", selection: $template.behavior) {
                         ForEach(
                             ["static", "ticker", "date-time", "countdown", "credits",
