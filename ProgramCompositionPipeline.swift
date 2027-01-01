@@ -678,7 +678,7 @@ final class ProgramCompositionPipeline: ObservableObject {
             imageBuffer: imageBuffer,
             dataReady: true,
             makeDataReadyCallback: nil,
-            makeDataReadyRefcon: nil,
+            refcon: nil,
             formatDescription: formatDescription,
             sampleTiming: &timing,
             sampleBufferOut: &sample
@@ -732,9 +732,9 @@ final class ProgramCompositionPipeline: ObservableObject {
         var formatDescription: CMVideoFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault,
-            codecType: kCMVideoCodecType_32BGRA,
-            width: outputWidth,
-            height: outputHeight,
+            codecType: CMVideoCodecType(kCVPixelFormatType_32BGRA),
+            width: Int32(outputWidth),
+            height: Int32(outputHeight),
             extensions: nil,
             formatDescriptionOut: &formatDescription
         )
@@ -995,7 +995,7 @@ final class ProgramCompositionPipeline: ObservableObject {
                 imageBuffer: outputBuffer,
                 dataReady: true,
                 makeDataReadyCallback: nil,
-                makeDataReadyRefcon: nil,
+                refcon: nil,
                 formatDescription: formatDescription,
                 sampleTiming: &timing,
                 sampleBufferOut: &sampleBuffer

@@ -140,11 +140,11 @@ final class MasterProductionAudioTests: XCTestCase {
             solo: true
         )
 
-        let wait = expectation(description: "channel update")
+        let channelUpdate = expectation(description: "channel update")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            wait.fulfill()
+            channelUpdate.fulfill()
         }
-        wait(for: [wait], timeout: 1)
+        wait(for: [channelUpdate], timeout: 1)
 
         XCTAssertEqual(audio.channels[0].volume, 2)
         XCTAssertEqual(audio.channels[0].gain, 8)

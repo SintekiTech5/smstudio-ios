@@ -70,7 +70,7 @@ final class GraphicsAndOperatorFeaturesTests: XCTestCase {
         let archiveData = try Data(contentsOf: archiveURL)
         XCTAssertTrue(archiveData.starts(with: [0x50, 0x4b]))
         let archive = try Archive(url: archiveURL, accessMode: .read)
-        let manifestEntry = try XCTUnwrap(archive.first)
+        let manifestEntry = try XCTUnwrap(archive.first(where: { $0.path == "manifest.json" }))
         XCTAssertEqual(manifestEntry.path, "manifest.json")
         var manifestData = Data()
         try archive.extract(manifestEntry) { manifestData.append($0) }

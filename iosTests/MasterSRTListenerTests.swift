@@ -82,13 +82,13 @@ final class MasterSRTListenerTests: XCTestCase {
                     transport.disconnect()
                     listener.stop { stopped.fulfill() }
                 },
-                onListenerError: { error in
-                    XCTFail("Listener failed: \(error.localizedDescription)")
+                onConnectionError: { error in
+                    XCTFail("Caller connection failed: \(error.localizedDescription)")
                     connected.fulfill()
                     listener.stop { stopped.fulfill() }
                 },
-                onConnectionError: { error in
-                    XCTFail("Caller connection failed: \(error.localizedDescription)")
+                onListenerError: { error in
+                    XCTFail("Listener failed: \(error.localizedDescription)")
                     connected.fulfill()
                     listener.stop { stopped.fulfill() }
                 }

@@ -641,10 +641,10 @@ final class PhotographyManager: NSObject, ObservableObject,
             session.addOutput(photoOutput)
             session.commitConfiguration()
             session.startRunning()
-            active = session.isRunning
+            self.active = session.isRunning
             DispatchQueue.main.async {
                 self.previewView.session = self.session
-                self.status = active ? "Photography ready" : "Photography unavailable"
+                self.status = self.active ? "Photography ready" : "Photography unavailable"
                 self.errorMessage = nil
             }
 
@@ -671,9 +671,9 @@ final class PhotographyManager: NSObject, ObservableObject,
         guard let jpeg = photo.fileDataRepresentation(),
               let source = CIImage(data: jpeg),
               let cgImage = applyFilter(source) else { return }
-        guard let composedImage = applyTemplate(selectedTemplate, over: cgImage),
-              let uiImage = UIImage(cgImage: composedImage),
-              let filteredJPEG = uiImage.jpegData(compressionQuality: 0.92) else { return }
+        guard let composedImage = applyTemplate(selectedTemplate, over: cgImage) else { return }
+        let uiImage = UIImage(cgImage: composedImage)
+        guard let filteredJPEG = uiImage.jpegData(compressionQuality: 0.92) else { return }
         let file = rootURL.appendingPathComponent(
             "Photo-\(DateFormatter.smStudioFilename.string(from: Date())).jpg"
         )

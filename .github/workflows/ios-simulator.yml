@@ -45,7 +45,7 @@ jobs:
           -project ios/SMStudio.xcodeproj
           -scheme SMStudio
           -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest'
-          -derivedDataPath "$RUNNER_TEMP/TestDerivedData"
+          -derivedDataPath "$RUNNER_TEMP/DerivedData"
           CODE_SIGNING_ALLOWED=NO
           test
 
@@ -53,5 +53,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SMStudio-iOS-Simulator
-          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/SM Studio.app
+          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/SMStudio.app
           if-no-files-found: error

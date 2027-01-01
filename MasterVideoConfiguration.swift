@@ -38,7 +38,7 @@ struct MasterVideoConfiguration: Equatable {
 
         var message = Data()
         message.reserveCapacity(37)
-        message.appendLittleEndian(UInt32(0x4d434155))
+        message.append(contentsOf: [0x41, 0x55, 0x43, 0x4d])
         message.append(4)
         message.appendLittleEndian(Int32(configVersion))
         message.appendLittleEndian(Int32(width))

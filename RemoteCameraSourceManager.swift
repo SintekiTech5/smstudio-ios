@@ -42,7 +42,7 @@ final class RemoteCameraSource: ObservableObject, Identifiable {
     var connectedAt: Date?
     var onProgramFrame: ((CVImageBuffer, CMTime, Int, Bool?) -> Void)?
 
-    let previewView = RemoteCameraPreviewView()
+    lazy var previewView = RemoteCameraPreviewView()
 
     var diagnosticsSummary: String {
         let age = lastFrameAgeSeconds.map { String(format: "%.1f s since frame", $0) }

@@ -114,8 +114,9 @@ final class MasterProductionHub: ObservableObject {
 
     func start() {
         guard !isActive, status != .stopping else { return }
+        let session: PairingSession
         do {
-            let session = try pairingCodeManager.beginSession()
+            session = try pairingCodeManager.beginSession()
             pairingSession = session
             pairingCode = session.code
         } catch {

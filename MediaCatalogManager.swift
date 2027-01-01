@@ -205,7 +205,7 @@ final class MediaCatalogManager: ObservableObject {
         updated.urlString = newURL.path
         updated.displayName = displayName
         updated.fileSizeBytes = fileSize(at: newURL) ?? current.fileSizeBytes
-        guard save(updated) else {
+        guard replace(existingID: current.id, with: updated) else {
             throw NSError(domain: "MediaCatalog", code: 2,
                           userInfo: [NSLocalizedDescriptionKey:
                             errorMessage ?? "Unable to update clip metadata."])
@@ -370,6 +370,40 @@ final class MediaCatalogManager: ObservableObject {
             return false
         }
         return true
+    }
+
+    private func replace(existingID id: UUID, with entry: MediaCatalogEntry) -> Bool {
+        guard let database else { return false }
+        let sql = """
+        UPDATE media_catalog SET
+            kind = ?,
+            url = ?,
+            display_name = ?,
+            recorded_at = ?,
+            duration = ?,
+            file_size = ?,
+            status = ?
+        WHERE id = ?
+        """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
+            setDatabaseError()
+            return false
+        }
+        defer { sqlite3_finalize(statement) }
+        bind(entry.kind.rawValue, to: 1, in: statement)
+        bind(entry.urlString, to: 2, in: statement)
+        bind(entry.displayName, to: 3, in: statement)
+        sqlite3_bind_double(statement, 4, entry.recordedAt.timeIntervalSince1970)
+        sqlite3_bind_double(statement, 5, entry.durationSeconds)
+        sqlite3_bind_int64(statement, 6, entry.fileSizeBytes)
+        bind(entry.status.rawValue, to: 7, in: statement)
+        bind(id.uuidString, to: 8, in: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            setDatabaseError()
+            return false
+        }
+        return sqlite3_changes(database) == 1
     }
 
     private func readEntries() -> [MediaCatalogEntry] {

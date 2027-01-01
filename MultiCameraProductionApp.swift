@@ -149,7 +149,7 @@ private struct AudioChannelEffectsControls: View {
         value: Binding<Double>,
         range: ClosedRange<Double>
     ) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 2) {
             Text("\(title): \(value.wrappedValue, specifier: "%.1f")")
                 .font(.caption)
             Slider(value: value, in: range)
@@ -241,6 +241,7 @@ private struct IOSHubRoleView: View {
     @State private var destinationStreamKey = ""
     @State private var showingMusicImporter = false
     @State private var showingWhisperImporter = false
+    @State private var whisperImportError: String?
     @ObservedObject private var accountManager: StudioAccountManager
     @ObservedObject private var productionAI: ProductionAIManager
     @ObservedObject private var spokenBible: SpokenBibleManager
@@ -450,6 +451,18 @@ private struct IOSHubRoleView: View {
     }
 
     var body: some View {
+        AnyView(dashboardContent)
+    }
+
+    private var dashboardContent: some View {
+        dashboardSheets(
+            dashboardObservers(
+                dashboardLifecycle(dashboardLayout)
+            )
+        )
+    }
+
+    private var dashboardLayout: some View {
         ScrollView {
             VStack(spacing: 20) {
                 Image("AppLogo")
@@ -477,1391 +490,24 @@ private struct IOSHubRoleView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Hub status: \(hub.status.title)")
 
-                GroupBox("Camera pairing") {
-                    VStack(spacing: 8) {
-                        Text(hub.pairingCode ?? "------")
-                            .font(.system(.largeTitle, design: .monospaced).bold())
-                            .tracking(5)
-                            .accessibilityLabel(
-                                hub.pairingCode.map { "Pairing code \($0)" }
-                                    ?? "No active pairing code"
-                            )
-                        Text(hub.pairingCode == nil
-                             ? "Start the Hub to create a temporary pairing code."
-                             : "Enter this six-digit code on a compatible Remote Camera Node.")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-
-                GroupBox("Connections") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(hub.connectedNodeCount == 0
-                             ? "No camera nodes connected."
-                             : "\(hub.connectedNodeCount) camera node\(hub.connectedNodeCount == 1 ? "" : "s") connected.")
-                            .font(.body)
-                        Text("Remote video preview and basic program-source selection.")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                        Text("Desktop SRT: \(hub.desktopOutput.status.title)")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                GroupBox("Production audio") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(productionAudio.status.title)
-                            Spacer()
-                            Text(productionAudio.selectedInputName)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                        .font(.caption)
-                        if let error = productionAudio.errorMessage {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("Program peak")
-                                Text(String(format: "%.2f", productionAudio.programMeter.peak))
-                                    .monospacedDigit()
-                            }
-                            Spacer()
-                            VStack(alignment: .leading) {
-                                Text("Program RMS")
-                                Text(String(format: "%.3f", productionAudio.programMeter.rms))
-                                    .monospacedDigit()
-                            }
-                            Spacer()
-                            Text("\(productionAudio.sharedProgramOutput.encodedPacketCount) AAC packets")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .font(.caption)
-                        HStack {
-                            Text("Master")
-                            Slider(
-                                value: $productionAudio.masterVolume,
-                                in: 0...2
-                            )
-                            Toggle("Mute", isOn: $productionAudio.masterMuted)
-                        }
-                        Toggle("Limiter", isOn: $productionAudio.limiterEnabled)
-                        Toggle("Noise suppression", isOn: $productionAudio.noiseReductionEnabled)
-                        Picker(
-                            "Suppression backend",
-                            selection: $productionAudio.noiseSuppressionMode
-                        ) {
-                            ForEach(AudioNoiseSuppressionMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .disabled(!productionAudio.noiseReductionEnabled)
-                        Text(productionAudio.noiseSuppressionStatus.message)
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                        Toggle("Noise gate", isOn: $productionAudio.noiseGateEnabled)
-                        Toggle("Compressor", isOn: $productionAudio.compressorEnabled)
-                        Toggle("Duck during audio interruptions", isOn: $productionAudio.masterDuckingEnabled)
-                        if productionAudio.availableInputs.isEmpty {
-                            Text("No external audio inputs detected.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        } else {
-                            Picker("Audio input", selection: Binding(
-                                get: { productionAudio.selectedInputUID ?? "" },
-                                set: { uid in
-                                    if uid.isEmpty {
-                                        productionAudio.preferAutomaticInput()
-                                    } else {
-                                        productionAudio.selectInput(uid: uid)
-                                    }
-                                }
-                            )) {
-                                Text("Automatic").tag("")
-                                ForEach(productionAudio.availableInputs, id: \.uid) { input in
-                                    Text(input.portName).tag(input.uid)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                        }
-                        Text("Active: \(productionAudio.selectedInputName) | \(productionAudio.selectedInputFormat)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Picker(
-                            "Preferred input rate",
-                            selection: $productionAudio.preferredInputSampleRate
-                        ) {
-                            ForEach(AudioInputSampleRatePreference.allCases) { preference in
-                                Text(preference.title).tag(preference)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        Text("The active route may negotiate a different format; verify the reported active rate for USB devices.")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                        Toggle("Route output to speaker", isOn: Binding(
-                            get: { productionAudio.speakerOutputOverride },
-                            set: { productionAudio.setSpeakerOutputOverride($0) }
-                        ))
-                        Text("Output: \(productionAudio.activeOutputName)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        if !productionAudio.remotePacketDrops.isEmpty {
-                            Text("Remote audio dropped packets:")
-                                .font(.caption)
-                            ForEach(Array(productionAudio.remotePacketDrops.keys), id: \.self) { id in
-                                Text("\(id.uuidString.prefix(8)): \(productionAudio.remotePacketDrops[id] ?? 0)")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        if productionAudio.localProcessingDrops > 0 {
-                            Text("Local audio blocks skipped to protect the capture queue: \(productionAudio.localProcessingDrops)")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                        HStack {
-                            TextField("EQ preset", text: $productionAudio.eqPresetName)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Save EQ") {
-                                productionAudio.saveEQPreset(name: productionAudio.eqPresetName)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        if !productionAudio.eqPresetNames.isEmpty {
-                            Picker("EQ preset", selection: $productionAudio.eqPresetName) {
-                                ForEach(productionAudio.eqPresetNames, id: \.self) { name in
-                                    Text(name).tag(name)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .onChange(of: productionAudio.eqPresetName) { name in
-                                if name != "Flat" {
-                                    productionAudio.loadEQPreset(name: name)
-                                } else {
-                                    productionAudio.eqGainsDb = Array(repeating: 0, count: 10)
-                                }
-                            }
-                        }
-                        DisclosureGroup("10-band EQ") {
-                            ForEach(productionAudio.eqGainsDb.indices, id: \.self) { index in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Text(Self.eqBandLabels[index])
-                                        Spacer()
-                                        Text(String(format: "%.1f dB", productionAudio.eqGainsDb[index]))
-                                            .monospacedDigit()
-                                    }
-                                    Slider(
-                                        value: Binding(
-                                            get: { Double(productionAudio.eqGainsDb[index]) },
-                                            set: { productionAudio.eqGainsDb[index] = Float($0) }
-                                        ),
-                                        in: -12...12
-                                    )
-                                }
-                            }
-                        }
-                        ForEach(productionAudio.channels) { channel in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(channel.isConnected ? channel.name : "\(channel.name) (offline)")
-                                    Spacer()
-                                    Toggle("Mute", isOn:
-                                        Binding(
-                                            get: { channel.muted },
-                                            set: { productionAudio.updateChannel(id: channel.id, muted: $0) }
-                                        )
-                                    )
-                                    Toggle("Solo", isOn:
-                                        Binding(
-                                            get: { channel.solo },
-                                            set: { productionAudio.updateChannel(id: channel.id, solo: $0) }
-                                        )
-                                    )
-                                }
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(channel.volume) },
-                                        set: { productionAudio.updateChannel(id: channel.id, volume: Float($0)) }
-                                    ),
-                                    in: 0...2
-                                )
-                                AudioChannelEffectsControls(
-                                    channel: channel,
-                                    productionAudio: productionAudio
-                                )
-                            }
-                        }
-                        HStack {
-                            Button(productionAudio.status.isActive ? "Stop audio" : "Start audio") {
-                                if productionAudio.status.isActive {
-                                    productionAudio.stop()
-                                } else {
-                                    productionAudio.start()
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(productionAudio.status == .requestingPermission)
-                        }
-                    }
-                }
-
-                GroupBox("Program publishing") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(publishingManager.statusText)
-                                .font(.headline)
-                            Spacer()
-                            Text(publishingManager.status == .publishing
-                                 ? formattedElapsed(publishingManager.elapsedSeconds)
-                                 : "")
-                                .monospacedDigit()
-                        }
-                        Picker("Bitrate profile", selection: $publishingManager.bitrateProfile) {
-                            ForEach(PublishingBitrateProfile.allCases) { profile in
-                                Text(profile.title).tag(profile)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        Text(String(
-                            format: "Active bitrate: %.1f Mbps · %@",
-                            Double(publishingManager.currentVideoBitrate) / 1_000_000,
-                            publishingManager.networkInterfaceText
-                        ))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text(publishingManager.thermalStatusText)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        if publishingManager.status == .publishing
-                            || publishingManager.status == .reconnecting
-                            || publishingManager.status == .starting {
-                            HStack {
-                                Text("FPS")
-                                Text("\(publishingManager.currentFPS)")
-                                Spacer()
-                                Text("Bytes")
-                                Text(ByteCountFormatter.string(
-                                    fromByteCount: Int64(publishingManager.sentBytes),
-                                    countStyle: .binary
-                                ))
-                            }
-                            .font(.caption)
-                        }
-                        if let error = publishingManager.errorMessage {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-
-                        if publishingManager.destinations.isEmpty {
-                            Text("No RTMP destinations configured.")
-                                .foregroundColor(.secondary)
-                                .font(.caption)
-                        } else {
-                            Picker("Destination", selection: $publishingManager.selectedDestinationID) {
-                                ForEach(publishingManager.destinations) { destination in
-                                    Text(destination.name).tag(Optional(destination.id))
-                                }
-                            }
-                            .pickerStyle(.menu)
-                        }
-
-                        TextField("Destination name", text: $destinationName)
-                            .textContentType(.name)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("RTMP or RTMPS server URL", text: $destinationServerURL)
-                            .keyboardType(.URL)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                            .textFieldStyle(.roundedBorder)
-                        SecureField("Stream key", text: $destinationStreamKey)
-                            .textFieldStyle(.roundedBorder)
-
-                        HStack {
-                            Button("Save destination") {
-                                do {
-                                    try publishingManager.saveDestination(
-                                        name: destinationName,
-                                        serverURL: destinationServerURL,
-                                        streamKey: destinationStreamKey
-                                    )
-                                    destinationStreamKey = ""
-                                } catch {
-                                    publishingManager.reportConfigurationError(error)
-                                }
-                            }
-                            .buttonStyle(.bordered)
-
-                            if let selectedID = publishingManager.selectedDestinationID,
-                               let selected = publishingManager.destinations.first(where: { $0.id == selectedID }) {
-                                Button(role: .destructive) {
-                                    do {
-                                        try publishingManager.deleteDestination(selected)
-                                    } catch {
-                                        publishingManager.reportConfigurationError(error)
-                                    }
-                                } label: {
-                                    Text("Delete")
-                                }
-                            }
-                        }
-
-                        HStack {
-                            Button(publishingManager.status == .publishing
-                                   || publishingManager.status == .starting
-                                   || publishingManager.status == .connecting
-                                   ? "Stop publishing"
-                                   : "Start publishing") {
-                                if publishingManager.status == .publishing
-                                    || publishingManager.status == .starting
-                                    || publishingManager.status == .connecting {
-                                    publishingManager.stop()
-                                } else {
-                                    publishingManager.start()
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(publishingManager.status == .publishing ? .red : .accentColor)
-
-                            if publishingManager.status == .failed
-                                || publishingManager.status == .reconnecting {
-                                Button("Retry") {
-                                    publishingManager.retry()
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                }
-
-                GroupBox("Graphics and templates") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Favorites only", isOn: $showFavoriteTemplatesOnly)
-                        if let preview = graphicsManager.previewTemplate {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Preview only · not included in program output")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                GraphicsTemplateThumbnailView(
-                                    template: preview,
-                                    manager: graphicsManager
-                                )
-                                .frame(maxWidth: 260)
-                                Button("Clear preview") {
-                                    graphicsManager.previewTemplate = nil
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                        ForEach(graphicsManager.library.filter {
-                            !showFavoriteTemplatesOnly || graphicsManager.isFavorite($0)
-                        }) { template in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 10) {
-                                    GraphicsTemplateThumbnailView(
-                                        template: template,
-                                        manager: graphicsManager
-                                    )
-                                    .frame(width: 112)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(template.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .lineLimit(2)
-                                        Text("\(template.elements.count) layers · \(template.behavior)")
-                                            .font(.caption2)
-                                            .foregroundColor(.secondary)
-                                    }
-                                    Spacer(minLength: 2)
-                                    Button {
-                                        graphicsManager.setFavorite(
-                                            template,
-                                            isFavorite: !graphicsManager.isFavorite(template)
-                                        )
-                                    } label: {
-                                        Image(systemName: graphicsManager.isFavorite(template)
-                                              ? "star.fill" : "star")
-                                    }
-                                    .accessibilityLabel(graphicsManager.isFavorite(template)
-                                                        ? "Remove favorite" : "Add favorite")
-                                }
-                                HStack {
-                                    if template.kind == "transition" {
-                                        Button("Apply transition") {
-                                            compositionPipeline.setProgramTransition(
-                                                enabled: true,
-                                                type: template.transitionType,
-                                                durationMs: compositionPipeline.programTransitionDurationMs
-                                            )
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                    } else {
-                                        Button("Edit") { editingGraphicsTemplate = template }
-                                            .buttonStyle(.bordered)
-                                        Button("Preview") { graphicsManager.preview(template) }
-                                            .buttonStyle(.bordered)
-                                        if graphicsManager.activeTemplates.contains(where: { $0.id == template.id }) {
-                                            Button("Deactivate") {
-                                                graphicsManager.deactivate(template)
-                                            }
-                                            .buttonStyle(.bordered)
-                                            .tint(.red)
-                                        } else {
-                                            Button("Activate") { graphicsManager.activate(template) }
-                                                .buttonStyle(.borderedProminent)
-                                        }
-                                    }
-                                    if !template.id.hasPrefix("builtin:") {
-                                        Menu {
-                                            Button {
-                                                exportTemplateShare(template)
-                                            } label: {
-                                                Label("Share template", systemImage: "square.and.arrow.up")
-                                            }
-                                            Button(role: .destructive) {
-                                                graphicsManager.delete(template)
-                                            } label: {
-                                                Label("Delete template", systemImage: "trash")
-                                            }
-                                        } label: {
-                                            Image(systemName: "ellipsis")
-                                        }
-                                        .accessibilityLabel("Template actions")
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                        HStack {
-                            TextField("Lower-third text", text: $lowerThirdText)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Add") {
-                                graphicsManager.create(
-                                    title: lowerThirdText.isEmpty ? "Custom text" : lowerThirdText,
-                                    elements: [
-                                        GraphicsElement(
-                                            type: "text",
-                                            x: 0.08,
-                                            y: 0.82,
-                                            width: 0.84,
-                                            height: 0.10,
-                                            text: lowerThirdText.isEmpty ? "Custom text" : lowerThirdText
-                                        )
-                                    ]
-                                )
-                                lowerThirdText = ""
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        HStack {
-                            Button("Clear graphics") {
-                                graphicsManager.clear()
-                            }
-                            .buttonStyle(.bordered)
-                            if graphicsManager.previewTemplate != nil {
-                                Button("Clear preview") {
-                                    graphicsManager.previewTemplate = nil
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                            Button("Import") {
-                                showingTemplateImporter = true
-                            }
-                            .buttonStyle(.bordered)
-                            Button("Restore backup") {
-                                showingTemplateRestoreImporter = true
-                            }
-                            .buttonStyle(.bordered)
-                            Button("Export backup") {
-                                exportTemplateBackup()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        HStack {
-                            Button("Import image / logo") {
-                                showingGraphicsImageImporter = true
-                            }
-                            .buttonStyle(.bordered)
-                            Text("\(graphicsManager.imageAssets.count) assets")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        if !graphicsManager.imageAssets.isEmpty {
-                            ScrollView(.horizontal) {
-                                HStack {
-                                    ForEach(graphicsManager.imageAssets) { asset in
-                                        VStack(spacing: 4) {
-                                            if let image = UIImage(contentsOfFile: asset.url.path) {
-                                                Image(uiImage: image)
-                                                    .resizable()
-                                                    .scaledToFit()
-                                                    .frame(width: 72, height: 48)
-                                            }
-                                            Text(asset.name)
-                                                .font(.caption2)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(width: 80)
-                                    }
-                                }
-                            }
-                        }
-                        if let error = graphicsManager.errorMessage {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-                    }
-                }
-
-                GroupBox("Bible overlay") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextField("Reference, for example John 3:16", text: $bibleReference)
-                            .textFieldStyle(.roundedBorder)
-                            .textInputAutocapitalization(.words)
-                        Button("Show verse") {
-                            do {
-                                showBibleReference(try hub.bibleRepository.lookup(bibleReference))
-                            } catch {
-                                bibleError = error.localizedDescription
-                                bibleResult = nil
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        if let bibleError {
-                            Text(bibleError)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        } else if let bibleResult {
-                            Text(bibleResult.canonicalReference)
-                                .font(.headline)
-                            Text(bibleResult.text)
-                                .font(.caption)
-                        }
-                    }
-                }
-
-                GroupBox("Program transitions") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Enable transitions", isOn: Binding(
-                            get: { compositionPipeline.programTransitionEnabled },
-                            set: { enabled in
-                                compositionPipeline.setProgramTransition(
-                                    enabled: enabled,
-                                    type: compositionPipeline.programTransitionType,
-                                    durationMs: compositionPipeline.programTransitionDurationMs
-                                )
-                            }
-                        ))
-                        Picker("Effect", selection: Binding(
-                            get: { compositionPipeline.programTransitionType },
-                            set: { type in
-                                compositionPipeline.setProgramTransition(
-                                    enabled: compositionPipeline.programTransitionEnabled,
-                                    type: type,
-                                    durationMs: compositionPipeline.programTransitionDurationMs
-                                )
-                            }
-                        )) {
-                            ForEach(ProgramCompositionPipeline.transitionNames.indices, id: \.self) { index in
-                                Text(ProgramCompositionPipeline.transitionNames[index])
-                                    .tag(index)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        Stepper(
-                            "Duration: \(compositionPipeline.programTransitionDurationMs) ms",
-                            value: Binding(
-                                get: { compositionPipeline.programTransitionDurationMs },
-                                set: { duration in
-                                    compositionPipeline.setProgramTransition(
-                                        enabled: compositionPipeline.programTransitionEnabled,
-                                        type: compositionPipeline.programTransitionType,
-                                        durationMs: duration
-                                    )
-                                }
-                            ),
-                            in: 100...3000,
-                            step: 100
-                        )
-                        Text("Transitions are applied to program source changes and affect the program output.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                GroupBox("Camera autopilot") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Autopilot", selection: Binding(
-                            get: { cameraAutopilot.mode },
-                            set: { cameraAutopilot.setMode($0) }
-                        )) {
-                            ForEach(CameraAutopilotMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        HStack {
-                            Button(compositionPipeline.instantReplayActive
-                                   ? "Stop replay"
-                                   : "Instant replay") {
-                                if compositionPipeline.instantReplayActive {
-                                    compositionPipeline.stopInstantReplay()
-                                } else {
-                                    compositionPipeline.startInstantReplay(seconds: 10)
-                                }
-                            }
-                            .buttonStyle(compositionPipeline.instantReplayActive
-                                         ? .borderedProminent
-                                         : .bordered)
-                            if let replayStatus = compositionPipeline.replayStatus {
-                                Text(replayStatus)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        if cameraAutopilot.mode == .interval {
-                            Slider(
-                                value: $cameraAutopilot.intervalSeconds,
-                                in: 5...60,
-                                step: 5
-                            )
-                            .onChange(of: cameraAutopilot.intervalSeconds) { value in
-                                cameraAutopilot.setInterval(value)
-                            }
-                            Text("Switch every \(Int(cameraAutopilot.intervalSeconds)) seconds")
-                                .font(.caption)
-                        }
-                    }
-                }
-
-                GroupBox("Recording and clips") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let remaining = mediaCaptureManager.dailyRecordingSecondsRemaining {
-                            Text("Daily recording time remaining: \(formattedElapsed(TimeInterval(remaining)))")
-                                .font(.caption)
-                                .foregroundColor(remaining == 0 ? .red : .secondary)
-                        } else {
-                            Text("Daily recording limit: none")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("Recording")
-                                    .font(.headline)
-                                Text(mediaCaptureManager.recordingStatus == .idle
-                                     ? "Stopped"
-                                     : String(describing: mediaCaptureManager.recordingStatus).capitalized)
-                                    .font(.caption)
-                                Text(formattedElapsed(mediaCaptureManager.recordingElapsedSeconds))
-                                    .monospacedDigit()
-                                    .font(.caption)
-                            }
-                            Spacer()
-                            Button(mediaCaptureManager.recordingStatus == .initializing
-                                   ? "Cancel"
-                                   : (mediaCaptureManager.isRecording ? "Stop" : "Start")) {
-                                if mediaCaptureManager.isRecording
-                                    || mediaCaptureManager.recordingStatus == .initializing {
-                                    mediaCaptureManager.stopRecording()
-                                } else {
-                                    mediaCaptureManager.startRecording()
-                                }
-                            }
-                            .disabled(mediaCaptureManager.recordingStatus == .finalizing)
-                            .buttonStyle(mediaCaptureManager.isRecording ? .borderedProminent : .bordered)
-                            .tint(mediaCaptureManager.isRecording ? .red : .accentColor)
-                        }
-                        if mediaCaptureManager.isRecording {
-                            Button(mediaCaptureManager.recordingStatus == .paused ? "Resume" : "Pause") {
-                                mediaCaptureManager.setRecordingPaused(
-                                    mediaCaptureManager.recordingStatus != .paused
-                                )
-                            }
-                            .buttonStyle(.bordered)
-                        }
-
-                        Divider()
-
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("Manual clip")
-                                    .font(.headline)
-                                Text(mediaCaptureManager.clipStatus == .idle
-                                     ? "Stopped"
-                                     : String(describing: mediaCaptureManager.clipStatus).capitalized)
-                                    .font(.caption)
-                                Text(formattedElapsed(mediaCaptureManager.clipElapsedSeconds))
-                                    .monospacedDigit()
-                                    .font(.caption)
-                            }
-                            Spacer()
-                            Button(mediaCaptureManager.clipStatus == .initializing
-                                   ? "Cancel clip"
-                                   : (mediaCaptureManager.isClipRecording ? "Stop clip" : "Start clip")) {
-                                if mediaCaptureManager.isClipRecording
-                                    || mediaCaptureManager.clipStatus == .initializing {
-                                    mediaCaptureManager.stopClip()
-                                } else {
-                                    mediaCaptureManager.startClip()
-                                }
-                            }
-                            .disabled(mediaCaptureManager.clipStatus == .finalizing)
-                            .buttonStyle(mediaCaptureManager.isClipRecording ? .borderedProminent : .bordered)
-                            .tint(mediaCaptureManager.isClipRecording ? .red : .accentColor)
-                        }
-                        if mediaCaptureManager.isClipRecording {
-                            Button(mediaCaptureManager.clipStatus == .paused ? "Resume clip" : "Pause clip") {
-                                mediaCaptureManager.setClipPaused(
-                                    mediaCaptureManager.clipStatus != .paused
-                                )
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        if let error = mediaCaptureManager.errorMessage {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-                        if let warning = mediaCaptureManager.storageWarning {
-                            Label(warning, systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundColor(.orange)
-                                .accessibilityLabel(warning)
-                        }
-                    }
-                }
-
-                GroupBox("Account and subscription") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(accountManager.status)
-                            .font(.headline)
-                        if accountManager.account == nil {
-                            TextField("Email", text: $loginEmail)
-                                .textContentType(.emailAddress)
-                                .keyboardType(.emailAddress)
-                                .textFieldStyle(.roundedBorder)
-                            SecureField("Password", text: $loginPassword)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Sign in") {
-                                accountManager.login(email: loginEmail, password: loginPassword)
-                            }
-                            .buttonStyle(.borderedProminent)
-                        } else {
-                            if let email = accountManager.account?.email {
-                                Text(email).foregroundColor(.secondary)
-                            }
-                            Text(accountManager.entitlements.hasPremium
-                                 ? "Premium or trial active"
-                                 : "Free account")
-                                .font(.caption)
-                            if let expiry = accountManager.accessExpiresAt {
-                                Text("Access refreshes at \(expiry.formatted(date: .omitted, time: .shortened)).")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                            Button("Refresh account status") {
-                                accountManager.refreshSession()
-                            }
-                            .buttonStyle(.bordered)
-                            Button("Sign out") {
-                                accountManager.logout()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        if let error = accountManager.errorMessage {
-                            Text(error).foregroundColor(.red).font(.caption)
-                        }
-                        if let checkoutStatus = accountManager.checkoutStatus {
-                            Text(checkoutStatus)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        TextField("Feedback", text: $feedbackMessage)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Send feedback") {
-                            accountManager.submitFeedback(
-                                category: "ios",
-                                email: loginEmail,
-                                message: feedbackMessage
-                            )
-                            feedbackMessage = ""
-                        }
-                        .buttonStyle(.bordered)
-                        Button("Load plans") {
-                            accountManager.loadPlans()
-                        }
-                        .buttonStyle(.bordered)
-                        ForEach(accountManager.plans) { plan in
-                            HStack {
-                                Text(plan.name).font(.caption)
-                                Spacer()
-                                Button("Subscribe") {
-                                    accountManager.createCheckout(plan: plan) { url in
-                                        if let url {
-                                            UIApplication.shared.open(url, options: [:]) { opened in
-                                                if !opened {
-                                                    accountManager.checkoutLaunchFailed(
-                                                        "Unable to open the secure checkout page."
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(accountManager.checkoutPending)
-                            }
-                        }
-                    }
-                }
-
-                GroupBox("AI assistant") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Provider", selection: $productionAI.provider) {
-                            ForEach(ProductionAIProvider.allCases) { provider in
-                                Text(provider.title).tag(provider)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        if productionAI.provider != .off {
-                            SecureField("Provider API key", text: $productionAI.apiKey)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        HStack {
-                            Button(productionAI.status == "AI assistant stopped"
-                                   ? "Start AI"
-                                   : "Stop AI") {
-                                if productionAI.status == "AI assistant stopped" {
-                                    productionAI.start()
-                                } else {
-                                    productionAI.stop()
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            Button("Speak Bible reference") {
-                                spokenBible.start { transcript in
-                                    handleSpokenBibleTranscript(transcript)
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            Button("Stop speech") {
-                                spokenBible.stop()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        Toggle("Analyze live production audio with AI",
-                               isOn: $productionAI.audioAnalysisEnabled)
-                        Text("When enabled, the running AI assistant sends the Master audio mix in short chunks to the selected provider. Master audio must be running; turn this off to keep audio out of live AI analysis.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Toggle("Allow AI to display Bible passages",
-                               isOn: $productionAI.allowsBibleActions)
-                        Toggle("Allow AI to clear graphics",
-                               isOn: $productionAI.allowsClearActions)
-                        Toggle("Allow AI to display sermon points",
-                               isOn: $productionAI.allowsSermonPoints)
-                        Toggle("Allow AI to control camera autopilot",
-                               isOn: $productionAI.allowsAutocam)
-                        Text(productionAI.status).font(.caption)
-                        if !spokenBible.transcript.isEmpty {
-                            Text(spokenBible.transcript).font(.caption)
-                        }
-                        Text(localWhisper.status).font(.caption)
-                        Button("Import Whisper GGML") {
-                            showingWhisperImporter = true
-                        }
-                        .buttonStyle(.bordered)
-                        if let error = productionAI.errorMessage ?? spokenBible.errorMessage {
-                            Text(error).foregroundColor(.red).font(.caption)
-                        }
-                    }
-                }
-
-                GroupBox("Photography") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !accountManager.entitlements.hasPremium {
-                            Text("Photography is available to Premium users. Review plans in Account & subscriptions.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        Text(photographyManager.status).font(.headline)
-                        Picker("Photo filter", selection: $photographyManager.selectedFilter) {
-                            ForEach(PhotographyFilter.allCases) { filter in
-                                Text(filter.title).tag(filter)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        HStack {
-                            Button("Start camera") {
-                                photographyManager.start()
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(!accountManager.entitlements.hasPremium)
-                            Button("Switch") {
-                                photographyManager.switchCamera()
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(!accountManager.entitlements.hasPremium)
-                            Button("Capture") {
-                                photographyManager.capture()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!accountManager.entitlements.hasPremium)
-                            Button("Stop") {
-                                photographyManager.stop()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        PhotographyTemplateEditor(manager: photographyManager)
-                        if let error = photographyManager.errorMessage {
-                            Text(error).foregroundColor(.red).font(.caption)
-                        }
-                        ForEach(photographyManager.items.prefix(12)) { item in
-                            HStack {
-                                Text(item.url.lastPathComponent).lineLimit(1)
-                                Spacer()
-                                Button(role: .destructive) {
-                                    photographyManager.delete(item)
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                GroupBox("Background music") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(backgroundMusic.status).font(.headline)
-                        Text(backgroundMusic.interruptionStatus)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        if let error = backgroundMusic.errorMessage {
-                            Text(error).font(.caption).foregroundColor(.red)
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { Double(backgroundMusic.volume) },
-                                set: { backgroundMusic.setVolume(Float($0)) }
-                            ),
-                            in: 0...1
-                        )
-                        HStack {
-                            Button(backgroundMusic.isPlaying ? "Pause" : "Play") {
-                                backgroundMusic.isPlaying
-                                    ? backgroundMusic.pause()
-                                    : backgroundMusic.play()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            Button("Stop") {
-                                backgroundMusic.stop()
-                            }
-                            .buttonStyle(.bordered)
-                            Button("Choose music") {
-                                showingMusicImporter = true
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        Text("Choose an audio file in device Files.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                GroupBox("Production settings") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Resolution", selection:
-                            Binding(
-                                get: { "\(productionSettings.preferences.resolutionWidth)x\(productionSettings.preferences.resolutionHeight)" },
-                                set: { value in
-                                    if value == "1280x720" {
-                                        productionSettings.preferences.resolutionWidth = 1280
-                                        productionSettings.preferences.resolutionHeight = 720
-                                    } else {
-                                        productionSettings.preferences.resolutionWidth = 1920
-                                        productionSettings.preferences.resolutionHeight = 1080
-                                    }
-                                }
-                            )
-                        ) {
-                            Text("720p").tag("1280x720")
-                            Text("1080p").tag("1920x1080")
-                        }
-                        .pickerStyle(.segmented)
-                        .disabled(outputConfigurationLocked)
-                        Stepper(
-                            "Frame rate: \(productionSettings.preferences.frameRate)",
-                            value: Binding(
-                                get: { productionSettings.preferences.frameRate },
-                                set: { productionSettings.preferences.frameRate = $0 }
-                            ),
-                            in: 24...30
-                        )
-                        .disabled(outputConfigurationLocked)
-                        Text("Video format applies to the program, recordings, and streaming. Stop active recording or publishing before changing it.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Toggle("Local camera mirror",
-                               isOn: $productionSettings.preferences.localMirrorEnabled)
-                        Toggle("Graphics by default",
-                               isOn: $productionSettings.preferences.graphicsEnabled)
-                        Toggle("Autopilot",
-                               isOn: $productionSettings.preferences.autopilotEnabled)
-                        Toggle("Monitor audio",
-                               isOn: $productionSettings.preferences.monitorAudioEnabled)
-                        Text("Use headphones while monitoring to avoid acoustic feedback.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        HStack {
-                            Button("Save settings") {
-                                productionSettings.preferences.selectedLayout =
-                                    compositionPipeline.layoutPreset.rawValue
-                                productionSettings.preferences.autopilotIntervalSeconds =
-                                    Int(cameraAutopilot.intervalSeconds)
-                                productionSettings.save()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            Button("Reset") {
-                                productionSettings.reset()
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(outputConfigurationLocked)
-                        }
-                        if let error = productionSettings.errorMessage {
-                            Text(error).foregroundColor(.red).font(.caption)
-                        }
-                    }
-                }
-
-                GroupBox("Media library") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let error = mediaCaptureManager.library.errorMessage
-                            ?? mediaCatalogManager.errorMessage {
-                            Text(error)
-                                .font(.caption)
-                                .foregroundColor(.red)
-                        }
-                        mediaLibrarySection(
-                            title: "Recordings",
-                            items: mediaCaptureManager.library.recordings
-                        )
-                        Divider()
-                        mediaLibrarySection(
-                            title: "Clips",
-                            items: mediaCaptureManager.library.clips
-                        )
-                    }
-                }
-
-                GroupBox("Local camera") {
-                    VStack(spacing: 10) {
-                        GeometryReader { geometry in
-                            LocalCameraPreviewRepresentable(previewView: localCamera.previewView)
-                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                                .background(Color.black)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .gesture(
-                                    DragGesture(minimumDistance: 0)
-                                        .onEnded { value in
-                                            localCamera.setFocusAndExposure(
-                                                at: CGPoint(
-                                                    x: min(max(value.location.x / geometry.size.width, 0), 1),
-                                                    y: min(max(value.location.y / geometry.size.height, 0), 1)
-                                                )
-                                            )
-                                        }
-                                )
-                        }
-                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                        HStack {
-                            Text(localCamera.status.title)
-                            Spacer()
-                            if localCamera.width > 0 {
-                                Text("\(localCamera.width)x\(localCamera.height)")
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .font(.caption)
-                        if let error = localCamera.errorMessage {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-                        HStack {
-                            Button("Switch camera") {
-                                localCamera.switchCamera()
-                            }
-                            .buttonStyle(.bordered)
-                            Button(localCamera.status == .running ? "Stop camera" : "Start camera") {
-                                if localCamera.status == .running {
-                                    localCamera.stop()
-                                } else {
-                                    localCamera.start()
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        if localCamera.availableCameras.count > 1 {
-                            Picker("Camera device", selection: Binding(
-                                get: { localCamera.activeCameraID ?? "" },
-                                set: { localCamera.selectCamera(deviceID: $0) }
-                            )) {
-                                ForEach(localCamera.availableCameras) { camera in
-                                    Text(camera.name).tag(camera.id)
-                                }
-                            }
-                        }
-                        if localCamera.status == .running {
-                            VStack(alignment: .leading) {
-                                HStack {
-                                    Text("Zoom")
-                                    Spacer()
-                                    Text(String(format: "%.1fx", localCamera.zoomFactor))
-                                }
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(localCamera.zoomFactor) },
-                                        set: { localCamera.setZoom(CGFloat($0)) }
-                                    ),
-                                    in: Double(localCamera.minZoomFactor)...Double(max(localCamera.maxZoomFactor, localCamera.minZoomFactor))
-                                )
-                            }
-                            VStack(alignment: .leading) {
-                                Text("Exposure compensation")
-                                    .font(.caption)
-                                Slider(value: $localCamera.exposureCompensation,
-                                       in: localCamera.exposureCompensationRange)
-                                    .disabled(localCamera.manualExposureEnabled)
-                                .onChange(of: localCamera.exposureCompensation) { value in
-                                    localCamera.setExposureCompensation(value)
-                                }
-                                if localCamera.supportsManualWhiteBalance {
-                                    Text("White balance Kelvin")
-                                        .font(.caption)
-                                    Slider(
-                                        value: Binding(
-                                            get: { Double(localCamera.whiteBalanceKelvin) },
-                                            set: { localCamera.setWhiteBalanceKelvin(Int($0)) }
-                                        ),
-                                        in: 2800...10000,
-                                        step: 100
-                                    )
-                                }
-                                Text("Manual ISO and shutter")
-                                    .font(.caption)
-                                if localCamera.supportedShutterDenominators.isEmpty {
-                                    Text("Manual exposure is unavailable for this camera format.")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                } else {
-                                    Toggle("Enable manual exposure",
-                                           isOn: Binding(
-                                            get: { localCamera.manualExposureEnabled },
-                                            set: { enabled in
-                                                if enabled {
-                                                    localCamera.setISOAndShutter(
-                                                        iso: localCamera.iso,
-                                                        denominator: localCamera.shutterDenominator
-                                                    )
-                                                } else {
-                                                    localCamera.setAutomaticExposure()
-                                                }
-                                            }
-                                           ))
-                                    if localCamera.manualExposureEnabled {
-                                        Slider(value: $localCamera.iso,
-                                               in: localCamera.isoRange)
-                                            .onChange(of: localCamera.iso) { _ in
-                                            localCamera.setISOAndShutter(
-                                                iso: localCamera.iso,
-                                                denominator: localCamera.shutterDenominator
-                                            )
-                                        }
-                                        Slider(
-                                            value: $localCamera.shutterDenominator,
-                                            in: localCamera.shutterDenominatorRange,
-                                            step: 1
-                                        )
-                                        .onChange(of: localCamera.shutterDenominator) { _ in
-                                            localCamera.setISOAndShutter(
-                                                iso: localCamera.iso,
-                                                denominator: localCamera.shutterDenominator
-                                            )
-                                        }
-                                    }
-                                }
-                                if localCamera.supportsManualFocus {
-                                    Text("Manual focus")
-                                        .font(.caption)
-                                    Slider(
-                                        value: Binding(
-                                            get: { localCamera.focusPosition },
-                                            set: { localCamera.setManualFocus(position: $0) }
-                                        ),
-                                        in: 0...1
-                                    )
-                                }
-                            }
-                            HStack {
-                                Toggle("Lock focus/exposure", isOn:
-                                    Binding(
-                                        get: { localCamera.focusAndExposureLocked },
-                                        set: { _ in localCamera.toggleFocusAndExposureLock() }
-                                    )
-                                )
-                                Toggle("Lock white balance", isOn:
-                                    Binding(
-                                        get: { localCamera.whiteBalanceLocked },
-                                        set: { _ in localCamera.toggleWhiteBalanceLock() }
-                                    )
-                                )
-                            }
-                            .toggleStyle(.button)
-                            GroupBox("Camera presets") {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    TextField("Preset name", text: $cameraPresetName)
-                                        .textFieldStyle(.roundedBorder)
-                                    HStack {
-                                        Button("Save preset") {
-                                            cameraPresetManager.save(
-                                                CameraPreset(
-                                                    name: cameraPresetName,
-                                                    position: localCamera.position,
-                                                    zoom: Float(localCamera.zoomFactor),
-                                                    exposureCompensation: localCamera.exposureCompensation,
-                                                    whiteBalanceKelvin: localCamera.whiteBalanceKelvin,
-                                                    iso: localCamera.iso,
-                                                    shutterDenominator: localCamera.shutterDenominator,
-                                                    deviceID: localCamera.activeCameraID,
-                                                    manualExposureEnabled: localCamera.manualExposureEnabled,
-                                                    manualFocusEnabled: localCamera.manualFocusEnabled,
-                                                    focusPosition: localCamera.focusPosition,
-                                                    whiteBalanceManual: localCamera.whiteBalanceLocked
-                                                )
-                                            )
-                                            if cameraPresetManager.errorMessage == nil {
-                                                cameraPresetName = ""
-                                            }
-                                        }
-                                        .buttonStyle(.bordered)
-                                    }
-                                    ForEach(cameraPresetManager.presets(
-                                        forDeviceID: localCamera.activeCameraID
-                                    )) { preset in
-                                        HStack {
-                                            Text(preset.name)
-                                            Spacer()
-                                            Button("Apply") {
-                                                cameraPresetManager.apply(preset, camera: localCamera)
-                                            }
-                                            .buttonStyle(.bordered)
-                                            Button(role: .destructive) {
-                                                cameraPresetManager.delete(preset)
-                                            } label: {
-                                                Image(systemName: "trash")
-                                            }
-                                        }
-                                    }
-                                    if let error = cameraPresetManager.errorMessage {
-                                        Text(error).foregroundColor(.red).font(.caption)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                GroupBox("Program output") {
-                    VStack(spacing: 10) {
-                        ProgramOutputPreviewRepresentable(previewView: compositionPipeline.outputPreviewView)
-                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                            .background(Color.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        Text(compositionPipeline.status)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Picker("Layout", selection: Binding(
-                            get: { compositionPipeline.layoutPreset },
-                            set: {
-                                compositionPipeline.setLayout($0)
-                                productionSettings.preferences.selectedLayout = $0.rawValue
-                            }
-                        )) {
-                            ForEach(ProgramLayoutPreset.allCases) { preset in
-                                Text(preset.title).tag(preset)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        if compositionPipeline.layoutPreset == .custom {
-                            Button("Edit custom layout positions") {
-                                showingProgramLayoutEditor = true
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        if let error = compositionPipeline.errorMessage {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-                        HStack {
-                            Button("Use local camera") {
-                                localCamera.status == .running
-                                    ? compositionPipeline.select(.local)
-                                    : compositionPipeline.select(nil)
-                            }
-                            .buttonStyle(compositionPipeline.selectedProgramSource == .local ? .borderedProminent : .bordered)
-                            ForEach(cameraManager.sources) { source in
-                                Button(source.name) {
-                                    compositionPipeline.select(.remote(source.id))
-                                }
-                                .buttonStyle(compositionPipeline.selectedProgramSource == .remote(source.id)
-                                             ? .borderedProminent
-                                             : .bordered)
-                            }
-                        }
-                    }
-                }
-
-                GroupBox("Remote camera previews") {
-                    if cameraManager.sources.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "video.slash")
-                                .font(.title)
-                                .foregroundColor(.secondary)
-                            Text("No remote cameras connected.")
-                                .foregroundColor(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 180)
-                    } else {
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
-                            spacing: 12
-                        ) {
-                            ForEach(cameraManager.sources) { source in
-                                let selected = cameraManager.selectedSourceID == source.id
-                                RemoteCameraPreviewCard(
-                                    source: source,
-                                    selected: selected,
-                                    onSelect: { cameraManager.select(source) }
-                                )
-                            }
-                        }
-                    }
-                }
+                cameraPairingSection
+                connectionsSection
+                productionAudioSection
+                programPublishingSection
+                graphicsAndTemplatesSection
+                bibleOverlaySection
+                programTransitionsSection
+                cameraAutopilotSection
+                recordingAndClipsSection
+                accountAndSubscriptionSection
+                aiAssistantSection
+                photographySection
+                backgroundMusicSection
+                productionSettingsSection
+                mediaLibrarySection
+                localCameraSection
+                programOutputSection
+                remoteCameraPreviewsSection
 
                 if let error = hub.errorMessage {
                     Text(error)
@@ -1900,197 +546,1635 @@ private struct IOSHubRoleView: View {
             }
             .padding(24)
         }
-        .navigationTitle("Production Hub")
-        .navigationBarTitleDisplayMode(.inline)
-        .onDisappear {
-            productionAI.stop()
-            spokenBible.stop()
-            hub.stop()
-            cameraAutopilot.setSuspended(true)
-        }
-        .onAppear {
-            productionAI.restoreAPIKey()
-            productionAudio.onProductionAudioCaptureBegan = {
-                productionAI.beginAudioInput()
-            }
-            productionAudio.onProductionAudioSamples = { samples, sampleRate in
-                productionAI.appendAudioSamples(samples, sampleRate: sampleRate)
-                spokenBible.appendAudioSamples(samples, sampleRate: sampleRate)
-            }
-            productionAudio.onProductionAudioCaptureEnded = {
-                productionAI.endAudioInput()
+    }
+
+    private func dashboardLifecycle<V: View>(_ view: V) -> some View {
+        view
+            .navigationTitle("Production Hub")
+            .navigationBarTitleDisplayMode(.inline)
+            .onDisappear {
+                productionAI.stop()
                 spokenBible.stop()
+                hub.stop()
+                cameraAutopilot.setSuspended(true)
             }
-            accountManager.restoreSession()
-            cameraAutopilot.setSuspended(scenePhase != .active)
-            cameraAutopilot.setInterval(
-                Double(productionSettings.preferences.autopilotIntervalSeconds)
-            )
-            cameraAutopilot.setMode(
-                productionSettings.preferences.autopilotEnabled ? .interval : .off
-            )
-            if let layout = ProgramLayoutPreset(
-                rawValue: productionSettings.preferences.selectedLayout
-            ) {
-                compositionPipeline.setLayout(layout)
+            .onAppear {
+                productionAI.restoreAPIKey()
+                productionAudio.onProductionAudioCaptureBegan = {
+                    productionAI.beginAudioInput()
+                }
+                productionAudio.onProductionAudioSamples = { samples, sampleRate in
+                    productionAI.appendAudioSamples(samples, sampleRate: sampleRate)
+                    spokenBible.appendAudioSamples(samples, sampleRate: sampleRate)
+                }
+                productionAudio.onProductionAudioCaptureEnded = {
+                    productionAI.endAudioInput()
+                    spokenBible.stop()
+                }
+                accountManager.restoreSession()
+                cameraAutopilot.setSuspended(scenePhase != .active)
+                cameraAutopilot.setInterval(
+                    Double(productionSettings.preferences.autopilotIntervalSeconds)
+                )
+                cameraAutopilot.setMode(
+                    productionSettings.preferences.autopilotEnabled ? .interval : .off
+                )
+                if let layout = ProgramLayoutPreset(
+                    rawValue: productionSettings.preferences.selectedLayout
+                ) {
+                    compositionPipeline.setLayout(layout)
+                }
+                compositionPipeline.setLocalMirrorEnabled(
+                    productionSettings.preferences.localMirrorEnabled
+                )
+                compositionPipeline.setGraphicsEnabled(
+                    productionSettings.preferences.graphicsEnabled
+                )
+                applyProductionSettings()
+                compositionPipeline.setRemoteSourceOrder(cameraManager.sources.map(\.id))
+                compositionPipeline.setLocalCameraAvailable(localCamera.status == .running)
+                cameraAutopilot.updateSources(
+                    localAvailable: localCamera.status == .running,
+                    remoteIDs: cameraManager.sources.map(\.id)
+                )
             }
-            compositionPipeline.setLocalMirrorEnabled(
-                productionSettings.preferences.localMirrorEnabled
-            )
-            compositionPipeline.setGraphicsEnabled(
-                productionSettings.preferences.graphicsEnabled
-            )
-            applyProductionSettings()
-            compositionPipeline.setRemoteSourceOrder(cameraManager.sources.map(\.id))
-            compositionPipeline.setLocalCameraAvailable(localCamera.status == .running)
-            cameraAutopilot.updateSources(
-                localAvailable: localCamera.status == .running,
-                remoteIDs: cameraManager.sources.map(\.id)
-            )
-        }
-        .onChange(of: cameraManager.sources.map(\.id)) { remoteIDs in
-            compositionPipeline.setRemoteSourceOrder(remoteIDs)
-            cameraAutopilot.updateSources(
-                localAvailable: localCamera.status == .running,
-                remoteIDs: remoteIDs
-            )
-        }
-        .onChange(of: localCamera.status) { status in
-            compositionPipeline.setLocalCameraAvailable(status == .running)
-            cameraAutopilot.updateSources(
-                localAvailable: status == .running,
-                remoteIDs: cameraManager.sources.map(\.id)
-            )
-        }
-        .onChange(of: localCamera.position) { position in
-            compositionPipeline.setLocalPosition(position)
-        }
-        .onChange(of: productionSettings.preferences.autopilotEnabled) { enabled in
-            cameraAutopilot.setMode(enabled ? .interval : .off)
-        }
-        .onChange(of: productionSettings.preferences.localMirrorEnabled) { enabled in
-            compositionPipeline.setLocalMirrorEnabled(enabled)
-        }
-        .onChange(of: productionSettings.preferences.graphicsEnabled) { enabled in
-            compositionPipeline.setGraphicsEnabled(enabled)
-        }
-        .onChange(of: productionSettings.preferences) { _ in
-            applyProductionSettings()
-        }
-        .onChange(of: productionAI.directive) { directive in
-            guard let directive else { return }
-            applyProductionAIDirective(directive)
-        }
-        .onChange(of: cameraAutopilot.mode) { mode in
-            productionSettings.preferences.autopilotEnabled = mode != .off
-        }
-        .onChange(of: scenePhase) { phase in
-            cameraAutopilot.setSuspended(phase != .active)
-            if phase == .active {
-                accountManager.refreshSession()
+    }
+
+    private func dashboardObservers<V: View>(_ view: V) -> some View {
+        view
+            .onChange(of: cameraManager.sources.map(\.id)) { remoteIDs in
+                compositionPipeline.setRemoteSourceOrder(remoteIDs)
+                cameraAutopilot.updateSources(
+                    localAvailable: localCamera.status == .running,
+                    remoteIDs: remoteIDs
+                )
             }
-        }
-        .onChange(of: accountManager.entitlements) { _ in
-            mediaCaptureManager.refreshDailyRecordingEntitlement()
-            publishingManager.enforceCurrentEntitlement()
-            if !accountManager.entitlements.hasPremium {
-                photographyManager.stop()
+            .onChange(of: localCamera.status) { status in
+                compositionPipeline.setLocalCameraAvailable(status == .running)
+                cameraAutopilot.updateSources(
+                    localAvailable: status == .running,
+                    remoteIDs: cameraManager.sources.map(\.id)
+                )
             }
-        }
-        .fileImporter(
-            isPresented: $showingTemplateImporter,
-            allowedContentTypes: [.json, .zip],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result,
-               let url = urls.first {
-                do {
-                    try graphicsManager.importTemplate(from: url)
-                } catch {
-                    graphicsManager.errorMessage = error.localizedDescription
+            .onChange(of: localCamera.position) { position in
+                compositionPipeline.setLocalPosition(position)
+            }
+            .onChange(of: productionSettings.preferences.autopilotEnabled) { enabled in
+                cameraAutopilot.setMode(enabled ? .interval : .off)
+            }
+            .onChange(of: productionSettings.preferences.localMirrorEnabled) { enabled in
+                compositionPipeline.setLocalMirrorEnabled(enabled)
+            }
+            .onChange(of: productionSettings.preferences.graphicsEnabled) { enabled in
+                compositionPipeline.setGraphicsEnabled(enabled)
+            }
+            .onChange(of: productionSettings.preferences) { _ in
+                applyProductionSettings()
+            }
+            .onChange(of: productionAI.directive) { directive in
+                guard let directive else { return }
+                applyProductionAIDirective(directive)
+            }
+            .onChange(of: cameraAutopilot.mode) { mode in
+                productionSettings.preferences.autopilotEnabled = mode != .off
+            }
+            .onChange(of: scenePhase) { phase in
+                cameraAutopilot.setSuspended(phase != .active)
+                if phase == .active {
+                    accountManager.refreshSession()
                 }
             }
-        }
-        .fileImporter(
-            isPresented: $showingTemplateRestoreImporter,
-            allowedContentTypes: [.json, .zip],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result,
-               let url = urls.first {
-                do {
-                    try graphicsManager.restoreBackup(from: url)
-                } catch {
-                    graphicsManager.errorMessage = error.localizedDescription
+            .onChange(of: accountManager.entitlements) { _ in
+                mediaCaptureManager.refreshDailyRecordingEntitlement()
+                publishingManager.enforceCurrentEntitlement()
+                if !accountManager.entitlements.hasPremium {
+                    photographyManager.stop()
                 }
             }
-        }
-        .fileImporter(
-            isPresented: $showingGraphicsImageImporter,
-            allowedContentTypes: [.image],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result,
-               let url = urls.first {
-                do {
-                    _ = try graphicsManager.importImage(from: url)
-                } catch {
-                    graphicsManager.errorMessage = error.localizedDescription
+    }
+
+    private func dashboardSheets<V: View>(_ view: V) -> some View {
+        view
+            .fileImporter(
+                isPresented: $showingTemplateImporter,
+                allowedContentTypes: [.json, .zip],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result,
+                   let url = urls.first {
+                    do {
+                        try graphicsManager.importTemplate(from: url)
+                    } catch {
+                        graphicsManager.errorMessage = error.localizedDescription
+                    }
                 }
             }
-        }
-        .fileImporter(
-            isPresented: $showingMusicImporter,
-            allowedContentTypes: [.audio],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result,
-               let url = urls.first {
-                backgroundMusic.load(url: url)
-            }
-        }
-        .fileImporter(
-            isPresented: $showingWhisperImporter,
-            allowedContentTypes: [.data],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result,
-               let url = urls.first {
-                do {
-                    try localWhisper.importModel(from: url)
-                } catch {
-                    productionAI.errorMessage = error.localizedDescription
+            .fileImporter(
+                isPresented: $showingTemplateRestoreImporter,
+                allowedContentTypes: [.json, .zip],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result,
+                   let url = urls.first {
+                    do {
+                        try graphicsManager.restoreBackup(from: url)
+                    } catch {
+                        graphicsManager.errorMessage = error.localizedDescription
+                    }
                 }
             }
-        }
-        .sheet(item: $playbackItem) { item in
-            NavigationView {
-                MediaPlaybackView(item: item)
-                    .navigationTitle(item.displayName)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("Share") {
-                                presentMediaShareSheet(item)
-                            }
-                        }
+            .fileImporter(
+                isPresented: $showingGraphicsImageImporter,
+                allowedContentTypes: [.image],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result,
+                   let url = urls.first {
+                    do {
+                        _ = try graphicsManager.importImage(from: url)
+                    } catch {
+                        graphicsManager.errorMessage = error.localizedDescription
+                    }
+                }
+            }
+            .fileImporter(
+                isPresented: $showingMusicImporter,
+                allowedContentTypes: [.audio],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result,
+                   let url = urls.first {
+                    backgroundMusic.load(url: url)
+                }
+            }
+            .fileImporter(
+                isPresented: $showingWhisperImporter,
+                allowedContentTypes: [.data],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result,
+                   let url = urls.first {
+                    do {
+                        try localWhisper.importModel(from: url)
+                    } catch {
+                        whisperImportError = error.localizedDescription
+                    }
+                }
+            }
+            .sheet(item: $playbackItem) { item in
+                NavigationView {
+                    MediaPlaybackView(item: item)
+                        .navigationTitle(item.displayName)
                         .sheet(item: $editingGraphicsTemplate) { template in
                             GraphicsTemplateEditorView(template: template, manager: graphicsManager)
                         }
                         .sheet(isPresented: $showingProgramLayoutEditor) {
                             ProgramLayoutEditor(pipeline: compositionPipeline)
                         }
-                        ToolbarItem(placement: .navigationBarLeading) {
-                            Button("Done") { playbackItem = nil }
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Button("Share") {
+                                    presentMediaShareSheet(item)
+                                }
+                            }
+                            ToolbarItem(placement: .navigationBarLeading) {
+                                Button("Done") { playbackItem = nil }
+                            }
+                        }
+                }
+            }
+            .sheet(item: $mediaItemToRename) { item in
+                MediaRenameSheet(item: item) { newName in
+                    mediaCaptureManager.rename(item, displayName: newName)
+                    mediaItemToRename = nil
+                } onCancel: {
+                    mediaItemToRename = nil
+                }
+            }
+    }
+
+    private var cameraPairingSection: some View {
+        GroupBox("Camera pairing") {
+            VStack(spacing: 8) {
+                Text(hub.pairingCode ?? "------")
+                    .font(.system(.largeTitle, design: .monospaced).bold())
+                    .tracking(5)
+                    .accessibilityLabel(
+                        hub.pairingCode.map { "Pairing code \($0)" }
+                            ?? "No active pairing code"
+                    )
+                Text(hub.pairingCode == nil
+                     ? "Start the Hub to create a temporary pairing code."
+                     : "Enter this six-digit code on a compatible Remote Camera Node.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private var connectionsSection: some View {
+        GroupBox("Connections") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(hub.connectedNodeCount == 0
+                     ? "No camera nodes connected."
+                     : "\(hub.connectedNodeCount) camera node\(hub.connectedNodeCount == 1 ? "" : "s") connected.")
+                    .font(.body)
+                Text("Remote video preview and basic program-source selection.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                Text("Desktop SRT: \(hub.desktopOutput.status.title)")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var productionAudioSection: some View {
+        GroupBox("Production audio") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(productionAudio.status.title)
+                    Spacer()
+                    Text(productionAudio.selectedInputName)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                .font(.caption)
+                if let error = productionAudio.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                }
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Program peak")
+                        Text(String(format: "%.2f", productionAudio.programMeter.peak))
+                            .monospacedDigit()
+                    }
+                    Spacer()
+                    VStack(alignment: .leading) {
+                        Text("Program RMS")
+                        Text(String(format: "%.3f", productionAudio.programMeter.rms))
+                            .monospacedDigit()
+                    }
+                    Spacer()
+                    Text("\(productionAudio.sharedProgramOutput.encodedPacketCount) AAC packets")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .font(.caption)
+                HStack {
+                    Text("Master")
+                    Slider(
+                        value: $productionAudio.masterVolume,
+                        in: 0...2
+                    )
+                    Toggle("Mute", isOn: $productionAudio.masterMuted)
+                }
+                Toggle("Limiter", isOn: $productionAudio.limiterEnabled)
+                Toggle("Noise suppression", isOn: $productionAudio.noiseReductionEnabled)
+                Picker(
+                    "Suppression backend",
+                    selection: $productionAudio.noiseSuppressionMode
+                ) {
+                    ForEach(AudioNoiseSuppressionMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                .disabled(!productionAudio.noiseReductionEnabled)
+                Text(productionAudio.noiseSuppressionStatus.message)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                Toggle("Noise gate", isOn: $productionAudio.noiseGateEnabled)
+                Toggle("Compressor", isOn: $productionAudio.compressorEnabled)
+                Toggle("Duck during audio interruptions", isOn: $productionAudio.masterDuckingEnabled)
+                if productionAudio.availableInputs.isEmpty {
+                    Text("No external audio inputs detected.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else {
+                    Picker("Audio input", selection: Binding(
+                        get: { productionAudio.selectedInputUID ?? "" },
+                        set: { uid in
+                            if uid.isEmpty {
+                                productionAudio.preferAutomaticInput()
+                            } else {
+                                productionAudio.selectInput(uid: uid)
+                            }
+                        }
+                    )) {
+                        Text("Automatic").tag("")
+                        ForEach(productionAudio.availableInputs, id: \.uid) { input in
+                            Text(input.portName).tag(input.uid)
                         }
                     }
+                    .pickerStyle(.menu)
+                }
+                Text("Active: \(productionAudio.selectedInputName) | \(productionAudio.selectedInputFormat)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Picker(
+                    "Preferred input rate",
+                    selection: $productionAudio.preferredInputSampleRate
+                ) {
+                    ForEach(AudioInputSampleRatePreference.allCases) { preference in
+                        Text(preference.title).tag(preference)
+                    }
+                }
+                .pickerStyle(.menu)
+                Text("The active route may negotiate a different format; verify the reported active rate for USB devices.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                Toggle("Route output to speaker", isOn: Binding(
+                    get: { productionAudio.speakerOutputOverride },
+                    set: { productionAudio.setSpeakerOutputOverride($0) }
+                ))
+                Text("Output: \(productionAudio.activeOutputName)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                if !productionAudio.remotePacketDrops.isEmpty {
+                    Text("Remote audio dropped packets:")
+                        .font(.caption)
+                    ForEach(Array(productionAudio.remotePacketDrops.keys), id: \.self) { id in
+                        Text("\(id.uuidString.prefix(8)): \(productionAudio.remotePacketDrops[id] ?? 0)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                if productionAudio.localProcessingDrops > 0 {
+                    Text("Local audio blocks skipped to protect the capture queue: \(productionAudio.localProcessingDrops)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    TextField("EQ preset", text: $productionAudio.eqPresetName)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Save EQ") {
+                        productionAudio.saveEQPreset(name: productionAudio.eqPresetName)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                if !productionAudio.eqPresetNames.isEmpty {
+                    Picker("EQ preset", selection: $productionAudio.eqPresetName) {
+                        ForEach(productionAudio.eqPresetNames, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: productionAudio.eqPresetName) { name in
+                        if name != "Flat" {
+                            productionAudio.loadEQPreset(name: name)
+                        } else {
+                            productionAudio.eqGainsDb = Array(repeating: 0, count: 10)
+                        }
+                    }
+                }
+                DisclosureGroup("10-band EQ") {
+                    ForEach(productionAudio.eqGainsDb.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(Self.eqBandLabels[index])
+                                Spacer()
+                                Text(String(format: "%.1f dB", productionAudio.eqGainsDb[index]))
+                                    .monospacedDigit()
+                            }
+                            Slider(
+                                value: Binding(
+                                    get: { Double(productionAudio.eqGainsDb[index]) },
+                                    set: { productionAudio.eqGainsDb[index] = Float($0) }
+                                ),
+                                in: -12...12
+                            )
+                        }
+                    }
+                }
+                ForEach(productionAudio.channels) { channel in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(channel.isConnected ? channel.name : "\(channel.name) (offline)")
+                            Spacer()
+                            Toggle("Mute", isOn:
+                                Binding(
+                                    get: { channel.muted },
+                                    set: { productionAudio.updateChannel(id: channel.id, muted: $0) }
+                                )
+                            )
+                            Toggle("Solo", isOn:
+                                Binding(
+                                    get: { channel.solo },
+                                    set: { productionAudio.updateChannel(id: channel.id, solo: $0) }
+                                )
+                            )
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(channel.volume) },
+                                set: { productionAudio.updateChannel(id: channel.id, volume: Float($0)) }
+                            ),
+                            in: 0...2
+                        )
+                        AudioChannelEffectsControls(
+                            channel: channel,
+                            productionAudio: productionAudio
+                        )
+                    }
+                }
+                HStack {
+                    Button(productionAudio.status.isActive ? "Stop audio" : "Start audio") {
+                        if productionAudio.status.isActive {
+                            productionAudio.stop()
+                        } else {
+                            productionAudio.start()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(productionAudio.status == .requestingPermission)
+                }
             }
         }
-        .sheet(item: $mediaItemToRename) { item in
-            MediaRenameSheet(item: item) { newName in
-                mediaCaptureManager.rename(item, displayName: newName)
-                mediaItemToRename = nil
-            } onCancel: {
-                mediaItemToRename = nil
+    }
+
+    private var programPublishingSection: some View {
+        GroupBox("Program publishing") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(publishingManager.statusText)
+                        .font(.headline)
+                    Spacer()
+                    Text(publishingManager.status == .publishing
+                         ? formattedElapsed(publishingManager.elapsedSeconds)
+                         : "")
+                        .monospacedDigit()
+                }
+                Picker("Bitrate profile", selection: $publishingManager.bitrateProfile) {
+                    ForEach(PublishingBitrateProfile.allCases) { profile in
+                        Text(profile.title).tag(profile)
+                    }
+                }
+                .pickerStyle(.menu)
+                Text(String(
+                    format: "Active bitrate: %.1f Mbps · %@",
+                    Double(publishingManager.currentVideoBitrate) / 1_000_000,
+                    publishingManager.networkInterfaceText
+                ))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Text(publishingManager.thermalStatusText)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                if publishingManager.status == .publishing
+                    || publishingManager.status == .reconnecting
+                    || publishingManager.status == .starting {
+                    HStack {
+                        Text("FPS")
+                        Text("\(publishingManager.currentFPS)")
+                        Spacer()
+                        Text("Bytes")
+                        Text(ByteCountFormatter.string(
+                            fromByteCount: Int64(publishingManager.sentBytes),
+                            countStyle: .binary
+                        ))
+                    }
+                    .font(.caption)
+                }
+                if let error = publishingManager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                }
+
+                if publishingManager.destinations.isEmpty {
+                    Text("No RTMP destinations configured.")
+                        .foregroundColor(.secondary)
+                        .font(.caption)
+                } else {
+                    Picker("Destination", selection: $publishingManager.selectedDestinationID) {
+                        ForEach(publishingManager.destinations) { destination in
+                            Text(destination.name).tag(Optional(destination.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+
+                TextField("Destination name", text: $destinationName)
+                    .textContentType(.name)
+                    .textFieldStyle(.roundedBorder)
+                TextField("RTMP or RTMPS server URL", text: $destinationServerURL)
+                    .keyboardType(.URL)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("Stream key", text: $destinationStreamKey)
+                    .textFieldStyle(.roundedBorder)
+
+                HStack {
+                    Button("Save destination") {
+                        do {
+                            try publishingManager.saveDestination(
+                                name: destinationName,
+                                serverURL: destinationServerURL,
+                                streamKey: destinationStreamKey
+                            )
+                            destinationStreamKey = ""
+                        } catch {
+                            publishingManager.reportConfigurationError(error)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+
+                    if let selectedID = publishingManager.selectedDestinationID,
+                       let selected = publishingManager.destinations.first(where: { $0.id == selectedID }) {
+                        Button(role: .destructive) {
+                            do {
+                                try publishingManager.deleteDestination(selected)
+                            } catch {
+                                publishingManager.reportConfigurationError(error)
+                            }
+                        } label: {
+                            Text("Delete")
+                        }
+                    }
+                }
+
+                HStack {
+                    Button(publishingManager.status == .publishing
+                           || publishingManager.status == .starting
+                           || publishingManager.status == .connecting
+                           ? "Stop publishing"
+                           : "Start publishing") {
+                        if publishingManager.status == .publishing
+                            || publishingManager.status == .starting
+                            || publishingManager.status == .connecting {
+                            publishingManager.stop()
+                        } else {
+                            publishingManager.start()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(publishingManager.status == .publishing ? .red : .accentColor)
+
+                    if publishingManager.status == .failed
+                        || publishingManager.status == .reconnecting {
+                        Button("Retry") {
+                            publishingManager.retry()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+    }
+
+    private var graphicsAndTemplatesSection: some View {
+        GroupBox("Graphics and templates") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Favorites only", isOn: $showFavoriteTemplatesOnly)
+                if let preview = graphicsManager.previewTemplate {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Preview only · not included in program output")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        GraphicsTemplateThumbnailView(
+                            template: preview,
+                            manager: graphicsManager
+                        )
+                        .frame(maxWidth: 260)
+                        Button("Clear preview") {
+                            graphicsManager.previewTemplate = nil
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                ForEach(graphicsManager.library.filter {
+                    !showFavoriteTemplatesOnly || graphicsManager.isFavorite($0)
+                }) { template in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            GraphicsTemplateThumbnailView(
+                                template: template,
+                                manager: graphicsManager
+                            )
+                            .frame(width: 112)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(template.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(2)
+                                Text("\(template.elements.count) layers · \(template.behavior)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer(minLength: 2)
+                            Button {
+                                graphicsManager.setFavorite(
+                                    template,
+                                    isFavorite: !graphicsManager.isFavorite(template)
+                                )
+                            } label: {
+                                Image(systemName: graphicsManager.isFavorite(template)
+                                      ? "star.fill" : "star")
+                            }
+                            .accessibilityLabel(graphicsManager.isFavorite(template)
+                                                ? "Remove favorite" : "Add favorite")
+                        }
+                        HStack {
+                            if template.kind == "transition" {
+                                Button("Apply transition") {
+                                    compositionPipeline.setProgramTransition(
+                                        enabled: true,
+                                        type: template.transitionType,
+                                        durationMs: compositionPipeline.programTransitionDurationMs
+                                    )
+                                }
+                                .buttonStyle(.borderedProminent)
+                            } else {
+                                Button("Edit") { editingGraphicsTemplate = template }
+                                    .buttonStyle(.bordered)
+                                Button("Preview") { graphicsManager.preview(template) }
+                                    .buttonStyle(.bordered)
+                                if graphicsManager.activeTemplates.contains(where: { $0.id == template.id }) {
+                                    Button("Deactivate") {
+                                        graphicsManager.deactivate(template)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(.red)
+                                } else {
+                                    Button("Activate") { graphicsManager.activate(template) }
+                                        .buttonStyle(.borderedProminent)
+                                }
+                            }
+                            if !template.id.hasPrefix("builtin:") {
+                                Menu {
+                                    Button {
+                                        exportTemplateShare(template)
+                                    } label: {
+                                        Label("Share template", systemImage: "square.and.arrow.up")
+                                    }
+                                    Button(role: .destructive) {
+                                        graphicsManager.delete(template)
+                                    } label: {
+                                        Label("Delete template", systemImage: "trash")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                }
+                                .accessibilityLabel("Template actions")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                HStack {
+                    TextField("Lower-third text", text: $lowerThirdText)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Add") {
+                        graphicsManager.create(
+                            title: lowerThirdText.isEmpty ? "Custom text" : lowerThirdText,
+                            elements: [
+                                GraphicsElement(
+                                    type: "text",
+                                    x: 0.08,
+                                    y: 0.82,
+                                    width: 0.84,
+                                    height: 0.10,
+                                    text: lowerThirdText.isEmpty ? "Custom text" : lowerThirdText
+                                )
+                            ]
+                        )
+                        lowerThirdText = ""
+                    }
+                    .buttonStyle(.bordered)
+                }
+                HStack {
+                    Button("Clear graphics") {
+                        graphicsManager.clear()
+                    }
+                    .buttonStyle(.bordered)
+                    if graphicsManager.previewTemplate != nil {
+                        Button("Clear preview") {
+                            graphicsManager.previewTemplate = nil
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Button("Import") {
+                        showingTemplateImporter = true
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Restore backup") {
+                        showingTemplateRestoreImporter = true
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Export backup") {
+                        exportTemplateBackup()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                HStack {
+                    Button("Import image / logo") {
+                        showingGraphicsImageImporter = true
+                    }
+                    .buttonStyle(.bordered)
+                    Text("\(graphicsManager.imageAssets.count) assets")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                if !graphicsManager.imageAssets.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(graphicsManager.imageAssets) { asset in
+                                VStack(spacing: 4) {
+                                    if let image = UIImage(contentsOfFile: asset.url.path) {
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(width: 72, height: 48)
+                                    }
+                                    Text(asset.name)
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 80)
+                            }
+                        }
+                    }
+                }
+                if let error = graphicsManager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                }
+            }
+        }
+    }
+
+    private var bibleOverlaySection: some View {
+        GroupBox("Bible overlay") {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Reference, for example John 3:16", text: $bibleReference)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.words)
+                Button("Show verse") {
+                    do {
+                        showBibleReference(try hub.bibleRepository.lookup(bibleReference))
+                    } catch {
+                        bibleError = error.localizedDescription
+                        bibleResult = nil
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                if let bibleError {
+                    Text(bibleError)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                } else if let bibleResult {
+                    Text(bibleResult.canonicalReference)
+                        .font(.headline)
+                    Text(bibleResult.text)
+                        .font(.caption)
+                }
+            }
+        }
+    }
+
+    private var programTransitionsSection: some View {
+        GroupBox("Program transitions") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Enable transitions", isOn: Binding(
+                    get: { compositionPipeline.programTransitionEnabled },
+                    set: { enabled in
+                        compositionPipeline.setProgramTransition(
+                            enabled: enabled,
+                            type: compositionPipeline.programTransitionType,
+                            durationMs: compositionPipeline.programTransitionDurationMs
+                        )
+                    }
+                ))
+                Picker("Effect", selection: Binding(
+                    get: { compositionPipeline.programTransitionType },
+                    set: { type in
+                        compositionPipeline.setProgramTransition(
+                            enabled: compositionPipeline.programTransitionEnabled,
+                            type: type,
+                            durationMs: compositionPipeline.programTransitionDurationMs
+                        )
+                    }
+                )) {
+                    ForEach(ProgramCompositionPipeline.transitionNames.indices, id: \.self) { index in
+                        Text(ProgramCompositionPipeline.transitionNames[index])
+                            .tag(index)
+                    }
+                }
+                .pickerStyle(.menu)
+                Stepper(
+                    "Duration: \(compositionPipeline.programTransitionDurationMs) ms",
+                    value: Binding(
+                        get: { compositionPipeline.programTransitionDurationMs },
+                        set: { duration in
+                            compositionPipeline.setProgramTransition(
+                                enabled: compositionPipeline.programTransitionEnabled,
+                                type: compositionPipeline.programTransitionType,
+                                durationMs: duration
+                            )
+                        }
+                    ),
+                    in: 100...3000,
+                    step: 100
+                )
+                Text("Transitions are applied to program source changes and affect the program output.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var cameraAutopilotSection: some View {
+        GroupBox("Camera autopilot") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Autopilot", selection: Binding(
+                    get: { cameraAutopilot.mode },
+                    set: { cameraAutopilot.setMode($0) }
+                )) {
+                    ForEach(CameraAutopilotMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                HStack {
+                    Button(compositionPipeline.instantReplayActive
+                           ? "Stop replay"
+                           : "Instant replay") {
+                        if compositionPipeline.instantReplayActive {
+                            compositionPipeline.stopInstantReplay()
+                        } else {
+                            compositionPipeline.startInstantReplay(seconds: 10)
+                        }
+                    }
+                    .modifier(ConditionalButtonStyle(
+                        isProminent: compositionPipeline.instantReplayActive
+                    ))
+                    if let replayStatus = compositionPipeline.replayStatus {
+                        Text(replayStatus)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                if cameraAutopilot.mode == .interval {
+                    Slider(
+                        value: $cameraAutopilot.intervalSeconds,
+                        in: 5...60,
+                        step: 5
+                    )
+                    .onChange(of: cameraAutopilot.intervalSeconds) { value in
+                        cameraAutopilot.setInterval(value)
+                    }
+                    Text("Switch every \(Int(cameraAutopilot.intervalSeconds)) seconds")
+                        .font(.caption)
+                }
+            }
+        }
+    }
+
+    private var recordingAndClipsSection: some View {
+        GroupBox("Recording and clips") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let remaining = mediaCaptureManager.dailyRecordingSecondsRemaining {
+                    Text("Daily recording time remaining: \(formattedElapsed(TimeInterval(remaining)))")
+                        .font(.caption)
+                        .foregroundColor(remaining == 0 ? .red : .secondary)
+                } else {
+                    Text("Daily recording limit: none")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Recording")
+                            .font(.headline)
+                        Text(mediaCaptureManager.recordingStatus == .idle
+                             ? "Stopped"
+                             : String(describing: mediaCaptureManager.recordingStatus).capitalized)
+                            .font(.caption)
+                        Text(formattedElapsed(mediaCaptureManager.recordingElapsedSeconds))
+                            .monospacedDigit()
+                            .font(.caption)
+                    }
+                    Spacer()
+                    Button(mediaCaptureManager.recordingStatus == .initializing
+                           ? "Cancel"
+                           : (mediaCaptureManager.isRecording ? "Stop" : "Start")) {
+                        if mediaCaptureManager.isRecording
+                            || mediaCaptureManager.recordingStatus == .initializing {
+                            mediaCaptureManager.stopRecording()
+                        } else {
+                            mediaCaptureManager.startRecording()
+                        }
+                    }
+                    .disabled(mediaCaptureManager.recordingStatus == .finalizing)
+                    .modifier(ConditionalButtonStyle(isProminent: mediaCaptureManager.isRecording))
+                    .tint(mediaCaptureManager.isRecording ? .red : .accentColor)
+                }
+                if mediaCaptureManager.isRecording {
+                    Button(mediaCaptureManager.recordingStatus == .paused ? "Resume" : "Pause") {
+                        mediaCaptureManager.setRecordingPaused(
+                            mediaCaptureManager.recordingStatus != .paused
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Divider()
+
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Manual clip")
+                            .font(.headline)
+                        Text(mediaCaptureManager.clipStatus == .idle
+                             ? "Stopped"
+                             : String(describing: mediaCaptureManager.clipStatus).capitalized)
+                            .font(.caption)
+                        Text(formattedElapsed(mediaCaptureManager.clipElapsedSeconds))
+                            .monospacedDigit()
+                            .font(.caption)
+                    }
+                    Spacer()
+                    Button(mediaCaptureManager.clipStatus == .initializing
+                           ? "Cancel clip"
+                           : (mediaCaptureManager.isClipRecording ? "Stop clip" : "Start clip")) {
+                        if mediaCaptureManager.isClipRecording
+                            || mediaCaptureManager.clipStatus == .initializing {
+                            mediaCaptureManager.stopClip()
+                        } else {
+                            mediaCaptureManager.startClip()
+                        }
+                    }
+                    .disabled(mediaCaptureManager.clipStatus == .finalizing)
+                    .modifier(ConditionalButtonStyle(isProminent: mediaCaptureManager.isClipRecording))
+                    .tint(mediaCaptureManager.isClipRecording ? .red : .accentColor)
+                }
+                if mediaCaptureManager.isClipRecording {
+                    Button(mediaCaptureManager.clipStatus == .paused ? "Resume clip" : "Pause clip") {
+                        mediaCaptureManager.setClipPaused(
+                            mediaCaptureManager.clipStatus != .paused
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                }
+                if let error = mediaCaptureManager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                }
+                if let warning = mediaCaptureManager.storageWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .accessibilityLabel(warning)
+                }
+            }
+        }
+    }
+
+    private var accountAndSubscriptionSection: some View {
+        GroupBox("Account and subscription") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(accountManager.status)
+                    .font(.headline)
+                if accountManager.account == nil {
+                    TextField("Email", text: $loginEmail)
+                        .textContentType(.emailAddress)
+                        .keyboardType(.emailAddress)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Password", text: $loginPassword)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Sign in") {
+                        accountManager.login(email: loginEmail, password: loginPassword)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    if let email = accountManager.account?.email {
+                        Text(email).foregroundColor(.secondary)
+                    }
+                    Text(accountManager.entitlements.hasPremium
+                         ? "Premium or trial active"
+                         : "Free account")
+                        .font(.caption)
+                    if let expiry = accountManager.accessExpiresAt {
+                        Text("Access refreshes at \(expiry.formatted(date: .omitted, time: .shortened)).")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                    Button("Refresh account status") {
+                        accountManager.refreshSession()
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Sign out") {
+                        accountManager.logout()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                if let error = accountManager.errorMessage {
+                    Text(error).foregroundColor(.red).font(.caption)
+                }
+                if let checkoutStatus = accountManager.checkoutStatus {
+                    Text(checkoutStatus)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                TextField("Feedback", text: $feedbackMessage)
+                    .textFieldStyle(.roundedBorder)
+                Button("Send feedback") {
+                    accountManager.submitFeedback(
+                        category: "ios",
+                        email: loginEmail,
+                        message: feedbackMessage
+                    )
+                    feedbackMessage = ""
+                }
+                .buttonStyle(.bordered)
+                Button("Load plans") {
+                    accountManager.loadPlans()
+                }
+                .buttonStyle(.bordered)
+                ForEach(accountManager.plans) { plan in
+                    HStack {
+                        Text(plan.name).font(.caption)
+                        Spacer()
+                        Button("Subscribe") {
+                            accountManager.createCheckout(plan: plan) { url in
+                                if let url {
+                                    UIApplication.shared.open(url, options: [:]) { opened in
+                                        if !opened {
+                                            accountManager.checkoutLaunchFailed(
+                                                "Unable to open the secure checkout page."
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(accountManager.checkoutPending)
+                    }
+                }
+            }
+        }
+    }
+
+    private var aiAssistantSection: some View {
+        GroupBox("AI assistant") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Provider", selection: $productionAI.provider) {
+                    ForEach(ProductionAIProvider.allCases) { provider in
+                        Text(provider.title).tag(provider)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if productionAI.provider != .off {
+                    SecureField("Provider API key", text: $productionAI.apiKey)
+                        .textFieldStyle(.roundedBorder)
+                }
+                HStack {
+                    Button(productionAI.status == "AI assistant stopped"
+                           ? "Start AI"
+                           : "Stop AI") {
+                        if productionAI.status == "AI assistant stopped" {
+                            productionAI.start()
+                        } else {
+                            productionAI.stop()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Speak Bible reference") {
+                        spokenBible.start { transcript in
+                            handleSpokenBibleTranscript(transcript)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Stop speech") {
+                        spokenBible.stop()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Toggle("Analyze live production audio with AI",
+                       isOn: $productionAI.audioAnalysisEnabled)
+                Text("When enabled, the running AI assistant sends the Master audio mix in short chunks to the selected provider. Master audio must be running; turn this off to keep audio out of live AI analysis.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Toggle("Allow AI to display Bible passages",
+                       isOn: $productionAI.allowsBibleActions)
+                Toggle("Allow AI to clear graphics",
+                       isOn: $productionAI.allowsClearActions)
+                Toggle("Allow AI to display sermon points",
+                       isOn: $productionAI.allowsSermonPoints)
+                Toggle("Allow AI to control camera autopilot",
+                       isOn: $productionAI.allowsAutocam)
+                Text(productionAI.status).font(.caption)
+                if !spokenBible.transcript.isEmpty {
+                    Text(spokenBible.transcript).font(.caption)
+                }
+                Text(localWhisper.status).font(.caption)
+                Button("Import Whisper GGML") {
+                    showingWhisperImporter = true
+                }
+                .buttonStyle(.bordered)
+                if let error = productionAI.errorMessage
+                    ?? spokenBible.errorMessage
+                    ?? whisperImportError {
+                    Text(error).foregroundColor(.red).font(.caption)
+                }
+            }
+        }
+    }
+
+    private var photographySection: some View {
+        GroupBox("Photography") {
+            VStack(alignment: .leading, spacing: 8) {
+                if !accountManager.entitlements.hasPremium {
+                    Text("Photography is available to Premium users. Review plans in Account & subscriptions.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Text(photographyManager.status).font(.headline)
+                Picker("Photo filter", selection: $photographyManager.selectedFilter) {
+                    ForEach(PhotographyFilter.allCases) { filter in
+                        Text(filter.title).tag(filter)
+                    }
+                }
+                .pickerStyle(.menu)
+                HStack {
+                    Button("Start camera") {
+                        photographyManager.start()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!accountManager.entitlements.hasPremium)
+                    Button("Switch") {
+                        photographyManager.switchCamera()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!accountManager.entitlements.hasPremium)
+                    Button("Capture") {
+                        photographyManager.capture()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!accountManager.entitlements.hasPremium)
+                    Button("Stop") {
+                        photographyManager.stop()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                PhotographyTemplateEditor(manager: photographyManager)
+                if let error = photographyManager.errorMessage {
+                    Text(error).foregroundColor(.red).font(.caption)
+                }
+                ForEach(photographyManager.items.prefix(12)) { item in
+                    HStack {
+                        Text(item.url.lastPathComponent).lineLimit(1)
+                        Spacer()
+                        Button(role: .destructive) {
+                            photographyManager.delete(item)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var backgroundMusicSection: some View {
+        GroupBox("Background music") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(backgroundMusic.status).font(.headline)
+                Text(backgroundMusic.interruptionStatus)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                if let error = backgroundMusic.errorMessage {
+                    Text(error).font(.caption).foregroundColor(.red)
+                }
+                Slider(
+                    value: Binding(
+                        get: { Double(backgroundMusic.volume) },
+                        set: { backgroundMusic.setVolume(Float($0)) }
+                    ),
+                    in: 0...1
+                )
+                HStack {
+                    Button(backgroundMusic.isPlaying ? "Pause" : "Play") {
+                        backgroundMusic.isPlaying
+                            ? backgroundMusic.pause()
+                            : backgroundMusic.play()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Stop") {
+                        backgroundMusic.stop()
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Choose music") {
+                        showingMusicImporter = true
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Text("Choose an audio file in device Files.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var productionSettingsSection: some View {
+        GroupBox("Production settings") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Resolution", selection:
+                    Binding(
+                        get: { "\(productionSettings.preferences.resolutionWidth)x\(productionSettings.preferences.resolutionHeight)" },
+                        set: { value in
+                            if value == "1280x720" {
+                                productionSettings.preferences.resolutionWidth = 1280
+                                productionSettings.preferences.resolutionHeight = 720
+                            } else {
+                                productionSettings.preferences.resolutionWidth = 1920
+                                productionSettings.preferences.resolutionHeight = 1080
+                            }
+                        }
+                    )
+                ) {
+                    Text("720p").tag("1280x720")
+                    Text("1080p").tag("1920x1080")
+                }
+                .pickerStyle(.segmented)
+                .disabled(outputConfigurationLocked)
+                Stepper(
+                    "Frame rate: \(productionSettings.preferences.frameRate)",
+                    value: Binding(
+                        get: { productionSettings.preferences.frameRate },
+                        set: { productionSettings.preferences.frameRate = $0 }
+                    ),
+                    in: 24...30
+                )
+                .disabled(outputConfigurationLocked)
+                Text("Video format applies to the program, recordings, and streaming. Stop active recording or publishing before changing it.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Toggle("Local camera mirror",
+                       isOn: $productionSettings.preferences.localMirrorEnabled)
+                Toggle("Graphics by default",
+                       isOn: $productionSettings.preferences.graphicsEnabled)
+                Toggle("Autopilot",
+                       isOn: $productionSettings.preferences.autopilotEnabled)
+                Toggle("Monitor audio",
+                       isOn: $productionSettings.preferences.monitorAudioEnabled)
+                Text("Use headphones while monitoring to avoid acoustic feedback.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                HStack {
+                    Button("Save settings") {
+                        productionSettings.preferences.selectedLayout =
+                            compositionPipeline.layoutPreset.rawValue
+                        productionSettings.preferences.autopilotIntervalSeconds =
+                            Int(cameraAutopilot.intervalSeconds)
+                        productionSettings.save()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Reset") {
+                        productionSettings.reset()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(outputConfigurationLocked)
+                }
+                if let error = productionSettings.errorMessage {
+                    Text(error).foregroundColor(.red).font(.caption)
+                }
+            }
+        }
+    }
+
+    private var mediaLibrarySection: some View {
+        GroupBox("Media library") {
+            VStack(alignment: .leading, spacing: 8) {
+                if let error = mediaCaptureManager.library.errorMessage
+                    ?? mediaCatalogManager.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+                mediaLibrarySection(
+                    title: "Recordings",
+                    items: mediaCaptureManager.library.recordings
+                )
+                Divider()
+                mediaLibrarySection(
+                    title: "Clips",
+                    items: mediaCaptureManager.library.clips
+                )
+            }
+        }
+    }
+
+    private var localCameraSection: some View {
+        GroupBox("Local camera") {
+            VStack(spacing: 10) {
+                GeometryReader { geometry in
+                    LocalCameraPreviewRepresentable(previewView: localCamera.previewView)
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onEnded { value in
+                                    localCamera.setFocusAndExposure(
+                                        at: CGPoint(
+                                            x: min(max(value.location.x / geometry.size.width, 0), 1),
+                                            y: min(max(value.location.y / geometry.size.height, 0), 1)
+                                        )
+                                    )
+                                }
+                        )
+                }
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                HStack {
+                    Text(localCamera.status.title)
+                    Spacer()
+                    if localCamera.width > 0 {
+                        Text("\(localCamera.width)x\(localCamera.height)")
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .font(.caption)
+                if let error = localCamera.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                }
+                HStack {
+                    Button("Switch camera") {
+                        localCamera.switchCamera()
+                    }
+                    .buttonStyle(.bordered)
+                    Button(localCamera.status == .running ? "Stop camera" : "Start camera") {
+                        if localCamera.status == .running {
+                            localCamera.stop()
+                        } else {
+                            localCamera.start()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                if localCamera.availableCameras.count > 1 {
+                    Picker("Camera device", selection: Binding(
+                        get: { localCamera.activeCameraID ?? "" },
+                        set: { localCamera.selectCamera(deviceID: $0) }
+                    )) {
+                        ForEach(localCamera.availableCameras) { camera in
+                            Text(camera.name).tag(camera.id)
+                        }
+                    }
+                }
+                if localCamera.status == .running {
+                    VStack(alignment: .leading) {
+                        HStack {
+                            Text("Zoom")
+                            Spacer()
+                            Text(String(format: "%.1fx", localCamera.zoomFactor))
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(localCamera.zoomFactor) },
+                                set: { localCamera.setZoom(CGFloat($0)) }
+                            ),
+                            in: Double(localCamera.minZoomFactor)...Double(max(localCamera.maxZoomFactor, localCamera.minZoomFactor))
+                        )
+                    }
+                    VStack(alignment: .leading) {
+                        Text("Exposure compensation")
+                            .font(.caption)
+                        Slider(value: $localCamera.exposureCompensation,
+                               in: localCamera.exposureCompensationRange)
+                            .disabled(localCamera.manualExposureEnabled)
+                        .onChange(of: localCamera.exposureCompensation) { value in
+                            localCamera.setExposureCompensation(value)
+                        }
+                        if localCamera.supportsManualWhiteBalance {
+                            Text("White balance Kelvin")
+                                .font(.caption)
+                            Slider(
+                                value: Binding(
+                                    get: { Double(localCamera.whiteBalanceKelvin) },
+                                    set: { localCamera.setWhiteBalanceKelvin(Int($0)) }
+                                ),
+                                in: 2800...10000,
+                                step: 100
+                            )
+                        }
+                        Text("Manual ISO and shutter")
+                            .font(.caption)
+                        if localCamera.supportedShutterDenominators.isEmpty {
+                            Text("Manual exposure is unavailable for this camera format.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Toggle("Enable manual exposure",
+                                   isOn: Binding(
+                                    get: { localCamera.manualExposureEnabled },
+                                    set: { enabled in
+                                        if enabled {
+                                            localCamera.setISOAndShutter(
+                                                iso: localCamera.iso,
+                                                denominator: localCamera.shutterDenominator
+                                            )
+                                        } else {
+                                            localCamera.setAutomaticExposure()
+                                        }
+                                    }
+                                   ))
+                            if localCamera.manualExposureEnabled {
+                                Slider(value: $localCamera.iso,
+                                       in: localCamera.isoRange)
+                                    .onChange(of: localCamera.iso) { _ in
+                                    localCamera.setISOAndShutter(
+                                        iso: localCamera.iso,
+                                        denominator: localCamera.shutterDenominator
+                                    )
+                                }
+                                Slider(
+                                    value: $localCamera.shutterDenominator,
+                                    in: localCamera.shutterDenominatorRange,
+                                    step: 1
+                                )
+                                .onChange(of: localCamera.shutterDenominator) { _ in
+                                    localCamera.setISOAndShutter(
+                                        iso: localCamera.iso,
+                                        denominator: localCamera.shutterDenominator
+                                    )
+                                }
+                            }
+                        }
+                        if localCamera.supportsManualFocus {
+                            Text("Manual focus")
+                                .font(.caption)
+                            Slider(
+                                value: Binding(
+                                    get: { localCamera.focusPosition },
+                                    set: { localCamera.setManualFocus(position: $0) }
+                                ),
+                                in: 0...1
+                            )
+                        }
+                    }
+                    HStack {
+                        Toggle("Lock focus/exposure", isOn:
+                            Binding(
+                                get: { localCamera.focusAndExposureLocked },
+                                set: { _ in localCamera.toggleFocusAndExposureLock() }
+                            )
+                        )
+                        Toggle("Lock white balance", isOn:
+                            Binding(
+                                get: { localCamera.whiteBalanceLocked },
+                                set: { _ in localCamera.toggleWhiteBalanceLock() }
+                            )
+                        )
+                    }
+                    .toggleStyle(.button)
+                    GroupBox("Camera presets") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("Preset name", text: $cameraPresetName)
+                                .textFieldStyle(.roundedBorder)
+                            HStack {
+                                Button("Save preset") {
+                                    cameraPresetManager.save(
+                                        CameraPreset(
+                                            name: cameraPresetName,
+                                            position: localCamera.position,
+                                            zoom: Float(localCamera.zoomFactor),
+                                            exposureCompensation: localCamera.exposureCompensation,
+                                            whiteBalanceKelvin: localCamera.whiteBalanceKelvin,
+                                            iso: localCamera.iso,
+                                            shutterDenominator: localCamera.shutterDenominator,
+                                            deviceID: localCamera.activeCameraID,
+                                            manualExposureEnabled: localCamera.manualExposureEnabled,
+                                            manualFocusEnabled: localCamera.manualFocusEnabled,
+                                            focusPosition: localCamera.focusPosition,
+                                            whiteBalanceManual: localCamera.whiteBalanceLocked
+                                        )
+                                    )
+                                    if cameraPresetManager.errorMessage == nil {
+                                        cameraPresetName = ""
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            ForEach(cameraPresetManager.presets(
+                                forDeviceID: localCamera.activeCameraID
+                            )) { preset in
+                                HStack {
+                                    Text(preset.name)
+                                    Spacer()
+                                    Button("Apply") {
+                                        cameraPresetManager.apply(preset, camera: localCamera)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    Button(role: .destructive) {
+                                        cameraPresetManager.delete(preset)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                }
+                            }
+                            if let error = cameraPresetManager.errorMessage {
+                                Text(error).foregroundColor(.red).font(.caption)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var programOutputSection: some View {
+        GroupBox("Program output") {
+            VStack(spacing: 10) {
+                ProgramOutputPreviewRepresentable(previewView: compositionPipeline.outputPreviewView)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                Text(compositionPipeline.status)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Picker("Layout", selection: Binding(
+                    get: { compositionPipeline.layoutPreset },
+                    set: {
+                        compositionPipeline.setLayout($0)
+                        productionSettings.preferences.selectedLayout = $0.rawValue
+                    }
+                )) {
+                    ForEach(ProgramLayoutPreset.allCases) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if compositionPipeline.layoutPreset == .custom {
+                    Button("Edit custom layout positions") {
+                        showingProgramLayoutEditor = true
+                    }
+                    .buttonStyle(.bordered)
+                }
+                if let error = compositionPipeline.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .font(.caption)
+                }
+                HStack {
+                    Button("Use local camera") {
+                        localCamera.status == .running
+                            ? compositionPipeline.select(.local)
+                            : compositionPipeline.select(nil)
+                    }
+                    .modifier(ConditionalButtonStyle(
+                        isProminent: compositionPipeline.selectedProgramSource == .local
+                    ))
+                    ForEach(cameraManager.sources) { source in
+                        Button(source.name) {
+                            compositionPipeline.select(.remote(source.id))
+                        }
+                        .modifier(ConditionalButtonStyle(
+                            isProminent: compositionPipeline.selectedProgramSource == .remote(source.id)
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    private var remoteCameraPreviewsSection: some View {
+        GroupBox("Remote camera previews") {
+            if cameraManager.sources.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "video.slash")
+                        .font(.title)
+                        .foregroundColor(.secondary)
+                    Text("No remote cameras connected.")
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 180)
+            } else {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                    spacing: 12
+                ) {
+                    ForEach(cameraManager.sources) { source in
+                        let selected = cameraManager.selectedSourceID == source.id
+                        RemoteCameraPreviewCard(
+                            source: source,
+                            selected: selected,
+                            onSelect: { cameraManager.select(source) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -2212,6 +2296,19 @@ private struct IOSHubRoleView: View {
             return .yellow
         case .connected:
             return .green
+        }
+    }
+}
+
+private struct ConditionalButtonStyle: ViewModifier {
+    let isProminent: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isProminent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
         }
     }
 }
@@ -3084,7 +3181,7 @@ private struct RemoteCameraNodeView: View {
             get: { Double(value.wrappedValue) },
             set: { value.wrappedValue = Float($0) }
         )
-        VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title)
                 Spacer()

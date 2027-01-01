@@ -56,7 +56,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.masterswitcherhub.smstudio
-        PRODUCT_NAME: SM Studio
+        PRODUCT_NAME: SMStudio
         INFOPLIST_FILE: ../Info.plist
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"

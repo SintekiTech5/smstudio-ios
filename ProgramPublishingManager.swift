@@ -61,7 +61,13 @@ final class PublishingDestinationStore {
         readQuery[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(readQuery as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
+        if status == errSecItemNotFound
+            || status == errSecMissingEntitlement
+            || status == errSecInteractionNotAllowed
+            || status == errSecNotAvailable
+            || status == errSecNoDefaultKeychain {
+            return nil
+        }
         guard status == errSecSuccess,
               let data = result as? Data,
               let key = String(data: data, encoding: .utf8),
@@ -284,7 +290,7 @@ final class ProgramPublishingManager: ObservableObject {
         networkMonitor = NWPathMonitor()
         networkMonitor?.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
-            let interfaceName: String
+            var interfaceName: String
             if path.usesInterfaceType(.wifi) {
                 interfaceName = "Wi-Fi"
             } else if path.usesInterfaceType(.cellular) {

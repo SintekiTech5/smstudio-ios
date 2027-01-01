@@ -413,7 +413,9 @@ final class StudioAccountManager: ObservableObject {
             maxCameras: admin ? 5
                 : premium
                     ? min(max(limits["maxCameras"] as? Int ?? 5, 1), 5)
-                    : min(max(limits["maxCameras"] as? Int ?? 2, 1), 2),
+                    : (limits["maxCameras"] as? Int ?? 2) <= 0
+                        ? 2
+                        : min(max(limits["maxCameras"] as? Int ?? 2, 1), 2),
             maxStreamingDestinations: admin ? 4
                 : premium
                     ? min(max(limits["maxStreamingDestinations"] as? Int ?? 4, 0), 4)

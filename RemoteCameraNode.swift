@@ -590,7 +590,7 @@ final class RemoteCameraNode: NSObject {
                 let gains = device.deviceWhiteBalanceGains(for: temperature)
                 let maximumGain = device.maxWhiteBalanceGain
                 device.setWhiteBalanceModeLocked(
-                    with: AVCaptureWhiteBalanceGains(
+                    with: AVCaptureDevice.WhiteBalanceGains(
                         redGain: min(max(gains.redGain, 1), maximumGain),
                         greenGain: min(max(gains.greenGain, 1), maximumGain),
                         blueGain: min(max(gains.blueGain, 1), maximumGain)
@@ -616,12 +616,14 @@ final class RemoteCameraNode: NSObject {
                 callbackContext.release()
             }
         }
-        let attributes: [CFString: Any] = [
+        var attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferWidthKey: 1920,
-            kCVPixelBufferHeightKey: 1080,
-            kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
+            kCVPixelBufferHeightKey: 1080
         ]
+        if #available(iOS 17.4, *) {
+            attributes[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder] = true
+        }
         let status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: 1920,
@@ -660,16 +662,19 @@ final class RemoteCameraNode: NSObject {
             throw RemoteCameraNodeError.encoderConfiguration(prepareStatus)
         }
 
-        var usingHardware: CFTypeRef?
-        let hardwareStatus = VTSessionCopyProperty(
-            session,
-            key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-            allocator: kCFAllocatorDefault,
-            valueOut: &usingHardware
-        )
-        guard hardwareStatus == noErr, (usingHardware as? NSNumber)?.boolValue == true else {
-            VTCompressionSessionInvalidate(session)
-            throw RemoteCameraNodeError.encoderNotHardwareAccelerated
+        if #available(iOS 17.4, *) {
+            var usingHardware: CFTypeRef?
+            let hardwareStatus = VTSessionCopyProperty(
+                session,
+                key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                allocator: kCFAllocatorDefault,
+                valueOut: &usingHardware
+            )
+            guard hardwareStatus == noErr,
+                  (usingHardware as? NSNumber)?.boolValue == true else {
+                VTCompressionSessionInvalidate(session)
+                throw RemoteCameraNodeError.encoderNotHardwareAccelerated
+            }
         }
         compressionSession = session
         compressionCallbackContext = callbackPointer

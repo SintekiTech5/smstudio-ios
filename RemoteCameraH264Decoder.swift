@@ -108,22 +108,24 @@ final class RemoteCameraH264Decoder {
             stateLock.unlock()
             guard let session else { return }
 
-            avcc.withUnsafeMutableBytes { buffer in
+            var avccCopy = avcc
+            let avccLength = avccCopy.count
+            avccCopy.withUnsafeMutableBytes { buffer in
                 guard let baseAddress = buffer.baseAddress else { return }
                 var blockBuffer: CMBlockBuffer?
                 var status = CMBlockBufferCreateWithMemoryBlock(
                     allocator: kCFAllocatorDefault,
                     memoryBlock: baseAddress,
-                    blockLength: avcc.count,
+                    blockLength: avccLength,
                     blockAllocator: kCFAllocatorNull,
                     customBlockSource: nil,
                     offsetToData: 0,
-                    dataLength: avcc.count,
+                    dataLength: avccLength,
                     flags: 0,
                     blockBufferOut: &blockBuffer
                 )
                 guard status == kCMBlockBufferNoErr, let blockBuffer,
-                      let formatDescription else { return }
+                      let formatDescription = self.formatDescription else { return }
                 var sampleBuffer: CMSampleBuffer?
                 var timing = CMSampleTimingInfo(
                     duration: CMTime(value: 33333, timescale: 1_000_000),
@@ -133,18 +135,19 @@ final class RemoteCameraH264Decoder {
                     ),
                     decodeTimeStamp: .invalid
                 )
+                var sampleSize = avccLength
                 status = CMSampleBufferCreate(
                     allocator: kCFAllocatorDefault,
                     dataBuffer: blockBuffer,
                     dataReady: true,
                     makeDataReadyCallback: nil,
-                    makeDataReadyRefcon: nil,
+                    refcon: nil,
                     formatDescription: formatDescription,
                     sampleCount: 1,
                     sampleTimingEntryCount: 1,
                     sampleTimingArray: &timing,
                     sampleSizeEntryCount: 1,
-                    sampleSizeArray: &avcc.count,
+                    sampleSizeArray: &sampleSize,
                     sampleBufferOut: &sampleBuffer
                 )
                 guard status == noErr, let sampleBuffer else { return }
@@ -157,7 +160,7 @@ final class RemoteCameraH264Decoder {
                     infoFlagsOut: &infoFlags
                 )
                 if decodeStatus != noErr {
-                    droppedFrames += 1
+                    self.droppedFrames += 1
                     DispatchQueue.main.async {
                         self.source.status = .decoderError
                         self.source.errorMessage = "H.264 frame decoding failed."
@@ -199,7 +202,7 @@ final class RemoteCameraH264Decoder {
             imageBuffer: imageBuffer,
             dataReady: true,
             makeDataReadyCallback: nil,
-            makeDataReadyRefcon: nil,
+            refcon: nil,
             formatDescription: formatDescription,
             sampleTiming: &timing,
             sampleBufferOut: &sampleBuffer
@@ -236,14 +239,14 @@ final class RemoteCameraH264Decoder {
         var formatStatus: OSStatus = -1
         sps.withUnsafeBytes { spsBuffer in
             pps.withUnsafeBytes { ppsBuffer in
-                let spsPointer = spsBuffer.bindMemory(to: UInt8.self).baseAddress
-                let ppsPointer = ppsBuffer.bindMemory(to: UInt8.self).baseAddress
-                var pointers: [UnsafePointer<UInt8>?] = [spsPointer, ppsPointer]
+                let spsPointer = spsBuffer.bindMemory(to: UInt8.self).baseAddress!
+                let ppsPointer = ppsBuffer.bindMemory(to: UInt8.self).baseAddress!
+                var pointers: [UnsafePointer<UInt8>] = [spsPointer, ppsPointer]
                 formatStatus = pointers.withUnsafeMutableBufferPointer { pointerBuffer in
                     sizes.withUnsafeMutableBufferPointer { sizeBuffer in
                         CMVideoFormatDescriptionCreateFromH264ParameterSets(
                             allocator: kCFAllocatorDefault,
-                            parameterSetCount: pointers.count,
+                            parameterSetCount: pointerBuffer.count,
                             parameterSetPointers: pointerBuffer.baseAddress!,
                             parameterSetSizes: sizeBuffer.baseAddress!,
                             nalUnitHeaderLength: 4,

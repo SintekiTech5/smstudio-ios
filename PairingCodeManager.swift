@@ -80,9 +80,10 @@ final class PairingCodeManager {
 
     static func generateRandomCode() -> String {
         var bytes = [UInt8](repeating: 0, count: 4)
+        let byteCount = bytes.count
         let generated = bytes.withUnsafeMutableBytes { pointer -> Bool in
             guard let baseAddress = pointer.baseAddress else { return false }
-            return SecRandomCopyBytes(kSecRandomDefault, bytes.count, baseAddress) == errSecSuccess
+            return SecRandomCopyBytes(kSecRandomDefault, byteCount, baseAddress) == errSecSuccess
         }
         guard generated else {
             return "000000"
