@@ -15,6 +15,8 @@ struct MultiCameraProductionApp: App {
 }
 
 private struct ProductionLauncherView: View {
+    @State private var showingMasterProduction = false
+
     var body: some View {
         NavigationView {
             ScrollView {
@@ -74,13 +76,14 @@ private struct ProductionLauncherView: View {
                             .padding(.top, 12)
                             .padding(.bottom, 24)
 
-                        launchLink(
+                        launchAction(
                             title: "Master Production",
                             subtitle: "Control the production",
-                            destination: IOSHubRoleView(),
                             fill: StudioLaunchPalette.blue,
                             border: StudioLaunchPalette.blue
-                        )
+                        ) {
+                            showingMasterProduction = true
+                        }
                         launchLink(
                             title: "Remote Camera",
                             subtitle: "Join as a camera source",
@@ -121,6 +124,9 @@ private struct ProductionLauncherView: View {
         .navigationViewStyle(.stack)
         .statusBarHidden()
         .preferredColorScheme(.dark)
+        .fullScreenCover(isPresented: $showingMasterProduction) {
+            IOSHubRoleView()
+        }
     }
 
     private func launchLink<Destination: View>(
@@ -131,26 +137,48 @@ private struct ProductionLauncherView: View {
         border: Color = StudioLaunchPalette.border
     ) -> some View {
         NavigationLink(destination: destination) {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(.system(size: 11, weight: .bold))
-                Text("· \(subtitle)")
-                    .font(.system(size: 11))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
-            }
-            .foregroundColor(StudioLaunchPalette.text)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-            .background(fill)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(border, lineWidth: 1)
-            )
+            launchLabel(title: title, subtitle: subtitle, fill: fill, border: border)
         }
         .buttonStyle(.plain)
+    }
+
+    private func launchAction(
+        title: String,
+        subtitle: String,
+        fill: Color,
+        border: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            launchLabel(title: title, subtitle: subtitle, fill: fill, border: border)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func launchLabel(
+        title: String,
+        subtitle: String,
+        fill: Color,
+        border: Color
+    ) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .bold))
+            Text("· \(subtitle)")
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(StudioLaunchPalette.text)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .background(fill)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(border, lineWidth: 1)
+        )
     }
 }
 
