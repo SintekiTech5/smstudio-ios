@@ -1524,11 +1524,17 @@ private struct IOSHubRoleView: View {
     }
 
     var body: some View {
-        AnyView(dashboardContent)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
-            .ignoresSafeArea(.all)
-            .statusBarHidden()
+        Group {
+            if #available(iOS 16.0, *) {
+                dashboardContent.persistentSystemOverlays(.hidden)
+            } else {
+                dashboardContent
+            }
+        }
+        .ignoresSafeArea(.all)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .statusBarHidden()
     }
 
     private var dashboardContent: some View {
@@ -1557,8 +1563,8 @@ private struct IOSHubRoleView: View {
                 .background(Color.black)
                 .clipped()
             }
-            .background(StudioLaunchPalette.background)
             .ignoresSafeArea()
+            .background(StudioLaunchPalette.background)
             .preferredColorScheme(.dark)
     }
 
@@ -2070,6 +2076,7 @@ private struct IOSHubRoleView: View {
         border: compositionPipeline.programTransitionEnabled
           ? StudioLaunchPalette.blue
           : Color.white.opacity(0.5),
+        fillsWidth: true,
         height: 34
       ) {
         compositionPipeline.setProgramTransition(
@@ -2126,7 +2133,6 @@ private struct IOSHubRoleView: View {
     }
     .padding(.horizontal, 2)
     .frame(height: compositionPipeline.programTransitionEnabled ? 108 : 34)
-    .background(Color.black.opacity(0.52))
     .clipShape(RoundedRectangle(cornerRadius: 10))
     .overlay(
       RoundedRectangle(cornerRadius: 10)
@@ -2276,6 +2282,7 @@ private struct IOSHubRoleView: View {
     fill: Color = StudioLaunchPalette.panel.opacity(0.82),
     border: Color = StudioLaunchPalette.border.opacity(0.82),
     textColor: Color = StudioLaunchPalette.text,
+    fillsWidth: Bool = false,
     height: CGFloat = 36,
     action: @escaping () -> Void
   ) -> some View {
@@ -2286,6 +2293,7 @@ private struct IOSHubRoleView: View {
         .minimumScaleFactor(0.65)
         .foregroundColor(textColor)
         .padding(.horizontal, 6)
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
         .frame(height: height)
         .background(fill)
         .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -2349,12 +2357,13 @@ private struct IOSHubRoleView: View {
             .minimumScaleFactor(0.65)
             .foregroundColor(selected ? .white : StudioLaunchPalette.muted)
         }
+        .padding(.horizontal, 10)
         preview
-          .frame(width: width - 20, height: 66)
+          .frame(maxWidth: .infinity)
+          .frame(height: 66)
           .background(Color.black)
           .clipShape(RoundedRectangle(cornerRadius: 8))
       }
-      .padding(.horizontal, 10)
       .padding(.top, 8)
       .padding(.bottom, 6)
       .frame(width: width, height: 100)

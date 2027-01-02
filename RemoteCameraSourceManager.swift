@@ -93,7 +93,7 @@ final class RemoteCameraPreviewView: UIView {
 
     private func commonInit() {
         backgroundColor = .black
-        displayLayer.videoGravity = .resizeAspect
+        displayLayer.videoGravity = .resizeAspectFill
         layer.addSublayer(displayLayer)
     }
 

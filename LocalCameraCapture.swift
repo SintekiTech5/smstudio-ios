@@ -40,7 +40,7 @@ final class LocalCameraPreviewView: UIView {
 
     private func commonInit() {
         backgroundColor = .black
-        displayLayer.videoGravity = .resizeAspect
+        displayLayer.videoGravity = .resizeAspectFill
         layer.addSublayer(displayLayer)
     }
 
@@ -121,7 +121,6 @@ final class LocalCameraCapture: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        standbyPreviewView.displayLayer.videoGravity = .resizeAspectFill
         standbyPreviewView.backgroundColor = UIColor(
             red: 0.86,
             green: 0.78,
