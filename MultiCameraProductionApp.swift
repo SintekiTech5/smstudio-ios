@@ -475,7 +475,7 @@ private struct IOSStudioSettingsView: View {
                             .foregroundColor(StudioLaunchPalette.muted)
                         settingsButton("Open device app settings") {
                             guard let url = URL(string: UIApplication.openSettingsURLString) else {
-                                accountManager.errorMessage = "Unable to open device settings."
+                                accountManager.reportConfigurationError("Unable to open device settings.")
                                 return
                             }
                             UIApplication.shared.open(url)
@@ -1510,6 +1510,9 @@ private struct IOSHubRoleView: View {
             .background(Color.black)
             .ignoresSafeArea(.all)
             .statusBarHidden()
+            .sheet(item: $editingGraphicsTemplate) { template in
+                GraphicsTemplateEditorView(template: template, manager: graphicsManager)
+            }
     }
 
     private var dashboardContent: some View {
@@ -5133,9 +5136,6 @@ private struct RemoteCameraNodeView: View {
                 .stroke(StudioLaunchPalette.border, lineWidth: 1)
         )
         .preferredColorScheme(.dark)
-        .sheet(item: $editingGraphicsTemplate) { template in
-          GraphicsTemplateEditorView(template: template, manager: graphicsManager)
-        }
     }
 
     @ViewBuilder
