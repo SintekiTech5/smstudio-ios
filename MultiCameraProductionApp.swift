@@ -1280,10 +1280,10 @@ private enum MasterConsolePanel: String, Identifiable {
         case .audio: return "Production audio"
         case .publishing: return "Streaming destinations"
         case .graphics: return "Program graphics"
-        case .effects: return "Master camera FX"
+        case .effects: return "Master camera effects"
         case .bible: return "Bible overlay"
         case .recording: return "Recordings and clips"
-        case .clips: return "Clip library"
+        case .clips: return "Clips library"
         case .settings: return "Capture settings"
         case .all: return "Master controls"
         }
@@ -1682,7 +1682,11 @@ private struct IOSHubRoleView: View {
 
         Group {
           if let activeConsolePanel {
-            consoleOverlayPanel(for: activeConsolePanel)
+            if isCenteredConsoleModal(activeConsolePanel) {
+              EmptyView()
+            } else {
+              consoleOverlayPanel(for: activeConsolePanel)
+            }
           } else {
             consoleMasterPanel
           }
@@ -1724,6 +1728,10 @@ private struct IOSHubRoleView: View {
             .padding(.top, 58)
             .padding(.leading, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+
+        if let activeConsolePanel, isCenteredConsoleModal(activeConsolePanel) {
+          consoleModalOverlay(for: activeConsolePanel, size: geometry.size)
         }
       }
       .clipped()
@@ -1787,19 +1795,21 @@ private struct IOSHubRoleView: View {
           .disabled(mediaCaptureManager.clipStatus == .finalizing)
         }
 
-        Spacer(minLength: 0)
-        consoleActionButton("CLIPS", height: 30) {
-          activeConsolePanel = .clips
+        if !isProductionActive {
+          Spacer(minLength: 0)
+        }
+        if !mediaCaptureManager.isClipRecording
+          && mediaCaptureManager.clipStatus != .initializing
+          && mediaCaptureManager.clipStatus != .finalizing
+        {
+          consoleActionButton("CLIPS", height: 30) {
+            activeConsolePanel = .clips
+          }
         }
       }
       .foregroundColor(StudioLaunchPalette.text)
       .padding(.horizontal, 8)
-      .frame(height: 36)
-      .frame(
-        minWidth: isProductionActive ? 0 : 246,
-        maxWidth: isProductionActive ? .infinity : 246,
-        alignment: .leading
-      )
+      .frame(width: isProductionActive ? nil : 246, height: 36, alignment: .leading)
       .background(Color(red: 0.133, green: 0.153, blue: 0.169).opacity(0.82))
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .overlay(
@@ -1808,10 +1818,17 @@ private struct IOSHubRoleView: View {
       )
 
       if isProductionActive {
-        consoleActionButton("STOP", fill: Color.red, border: .red, height: 36) {
+        consoleActionButton(
+          "STOP PRODUCTION",
+          fill: Color.red,
+          border: .red,
+          fillsWidth: true,
+          height: 36
+        ) {
           hub.stop()
         }
-        .frame(width: 80)
+        .frame(maxWidth: .infinity)
+        .layoutPriority(1)
         .disabled(hub.status == .stopping)
       } else {
         consoleActionButton(
@@ -1831,7 +1848,8 @@ private struct IOSHubRoleView: View {
       consoleActionButton("FX", fillsWidth: true, height: 36) {
         activeConsolePanel = .effects
       }
-      .frame(maxWidth: .infinity)
+      .frame(maxWidth: isProductionActive ? nil : .infinity)
+      .frame(width: isProductionActive ? 48 : nil)
 
       consoleActionButton(
         performanceVisible ? "PERF ON" : "PERF",
@@ -1843,7 +1861,8 @@ private struct IOSHubRoleView: View {
       ) {
         performanceVisible.toggle()
       }
-      .frame(maxWidth: .infinity)
+      .frame(maxWidth: isProductionActive ? nil : .infinity)
+      .frame(width: isProductionActive ? 54 : nil)
 
       consoleActionButton(
         "GO LIVE",
@@ -1853,13 +1872,15 @@ private struct IOSHubRoleView: View {
       ) {
         activeConsolePanel = .publishing
       }
-      .frame(maxWidth: .infinity)
+      .frame(maxWidth: isProductionActive ? nil : .infinity)
+      .frame(width: isProductionActive ? 82 : nil)
 
-      if !isProductionActive {
+      if !mediaCaptureManager.isRecording {
         consoleActionButton("EXIT", fillsWidth: true, height: 36) {
           dismiss()
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: isProductionActive ? nil : .infinity)
+        .frame(width: isProductionActive ? 52 : nil)
       }
     }
     .padding(.horizontal, 12)
@@ -2214,18 +2235,22 @@ private struct IOSHubRoleView: View {
 
   private var consolePerformancePanel: some View {
     VStack(alignment: .leading, spacing: 5) {
-      Text("PERFORMANCE")
+      Text("SMSTUDIO PERFORMANCE · LIVE DIAGNOSTICS")
         .font(.system(size: 10, weight: .bold))
         .foregroundColor(StudioLaunchPalette.text)
+      Text("PROGRAM PIPELINE")
+        .font(.system(size: 8, weight: .bold))
       Text("Program output: \(publishingManager.currentFPS) fps")
-      Text("Device thermal state: \(String(describing: ProcessInfo.processInfo.thermalState))")
+      Text("Program: \(compositionPipeline.status)")
+      Text("Publishing: \(publishingManager.statusText)")
+      Text("CAMERAS")
       Text("Local camera: \(localCamera.status.title)")
       Text("Remote cameras: \(cameraManager.sources.count)")
-      Text("Program: \(compositionPipeline.status)")
+      Text("DEVICE")
+      Text("Thermal status: \(String(describing: ProcessInfo.processInfo.thermalState))")
       Text(
         "Output: \(productionSettings.preferences.resolutionWidth)x\(productionSettings.preferences.resolutionHeight) @ \(productionSettings.preferences.frameRate) fps"
       )
-      Text("Publishing: \(publishingManager.statusText)")
     }
     .font(.system(size: 9))
     .foregroundColor(StudioLaunchPalette.muted)
@@ -2396,7 +2421,7 @@ private struct IOSHubRoleView: View {
     status: String,
     selected: Bool,
     preview: Preview,
-    width: CGFloat = 168,
+    width: CGFloat = 152,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
@@ -2439,7 +2464,52 @@ private struct IOSHubRoleView: View {
     .buttonStyle(.plain)
   }
 
-  private func consoleOverlayPanel(for panel: MasterConsolePanel) -> some View {
+  private func isCenteredConsoleModal(_ panel: MasterConsolePanel) -> Bool {
+    switch panel {
+    case .clips, .effects:
+      return true
+    default:
+      return false
+    }
+  }
+
+  private func consoleModalOverlay(for panel: MasterConsolePanel, size: CGSize) -> some View {
+    let widthFraction: CGFloat
+    let heightFraction: CGFloat
+    switch panel {
+    case .clips:
+      widthFraction = 0.94
+      heightFraction = 0.86
+    case .effects:
+      widthFraction = 0.82
+      heightFraction = 0.78
+    default:
+      widthFraction = 0.82
+      heightFraction = 0.78
+    }
+
+    return ZStack {
+      Color.black.opacity(0.42)
+        .contentShape(Rectangle())
+        .onTapGesture {
+          activeConsolePanel = nil
+        }
+      consoleOverlayPanel(
+        for: panel,
+        width: size.width * widthFraction,
+        height: size.height * heightFraction,
+        isModal: true
+      )
+    }
+    .frame(width: size.width, height: size.height)
+  }
+
+  private func consoleOverlayPanel(
+    for panel: MasterConsolePanel,
+    width: CGFloat = 198,
+    height: CGFloat? = nil,
+    isModal: Bool = false
+  ) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 6) {
@@ -2449,7 +2519,23 @@ private struct IOSHubRoleView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
           Spacer(minLength: 0)
-          Button("DONE") {
+          if panel.title == "Master camera effects" {
+            Button("RESTORE DEFAULTS") {
+              masterCameraEffects.selectLook("WARM")
+            }
+            .font(.system(size: 8, weight: .bold))
+            .foregroundColor(StudioLaunchPalette.text)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(StudioLaunchPalette.panel.opacity(0.82))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(
+              RoundedRectangle(cornerRadius: 7)
+                .stroke(StudioLaunchPalette.border.opacity(0.82), lineWidth: 1)
+            )
+            .buttonStyle(.plain)
+          }
+          Button(panel.title == "Clips library" ? "CLOSE" : "DONE") {
             activeConsolePanel = nil
           }
           .font(.system(size: 8, weight: .bold))
@@ -2469,8 +2555,8 @@ private struct IOSHubRoleView: View {
       }
       .padding(8)
     }
-    .frame(width: 198)
-    .background(Color.black.opacity(0.78))
+    .frame(width: width, height: height)
+    .background(Color.black.opacity(isModal ? 0.92 : 0.78))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
       RoundedRectangle(cornerRadius: 14)
@@ -3881,35 +3967,60 @@ private struct IOSHubRoleView: View {
     }
 
     private var masterCameraEffectsSection: some View {
-        GroupBox("Master camera FX") {
+        GroupBox {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Enable effects on Program CAM 1", isOn: $masterCameraEffects.isEnabled)
                 Text("Effects are applied to the local Master camera's program feed.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                Text("FILM LOOKS")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(StudioLaunchPalette.muted)
+                Text("Apply a balanced starting grade, then refine it with the controls below.")
+                    .font(.system(size: 9))
+                    .foregroundColor(StudioLaunchPalette.muted)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                    ForEach(["Natural", "Warm", "Vintage", "Monochrome"], id: \.self) { look in
-                        Button(look) {
-                            masterCameraEffects.selectLook(look)
+                    HStack(spacing: 6) {
+                        ForEach(["NATURAL", "CINEMA", "WARM", "MONO"], id: \.self) { look in
+                            Button(look) {
+                                masterCameraEffects.selectLook(look)
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
-                    }
                     }
                 }
+                Text("LOW-LIGHT")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(StudioLaunchPalette.muted)
                 Toggle(
                     "Automatic low-light enhancement",
                     isOn: $masterCameraEffects.settings.automaticLowLight
                 )
+                Text("COLOR & EXPOSURE")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(StudioLaunchPalette.muted)
+                masterEffectSlider("Exposure compensation (EV)", keyPath: \.exposureEV, range: -3...3)
                 masterEffectSlider("Brightness", keyPath: \.brightness, range: -1...1)
                 masterEffectSlider("Contrast", keyPath: \.contrast, range: 0...2)
                 masterEffectSlider("Highlights", keyPath: \.highlights, range: -1...1)
                 masterEffectSlider("Shadows", keyPath: \.shadows, range: -1...1)
-                masterEffectSlider("Saturation", keyPath: \.saturation, range: -1...1)
+                masterEffectSlider("Whites", keyPath: \.whites, range: -1...1)
+                masterEffectSlider("Blacks", keyPath: \.blacks, range: -1...1)
                 masterEffectSlider("Temperature", keyPath: \.temperature, range: -1...1)
-                masterEffectSlider("Vignette", keyPath: \.vignette, range: 0...1)
-                masterEffectSlider("Film grain", keyPath: \.filmGrain, range: 0...1)
+                masterEffectSlider("Tint", keyPath: \.tint, range: -1...1)
+                masterEffectSlider("Saturation", keyPath: \.saturation, range: -1...1)
+                masterEffectSlider("Vibrance", keyPath: \.vibrance, range: -1...1)
                 Toggle("Monochrome", isOn: $masterCameraEffects.settings.monochrome)
+                Text("STYLIZED EFFECTS")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(StudioLaunchPalette.muted)
+                masterEffectSlider("Film grain", keyPath: \.filmGrain, range: 0...1)
+                masterEffectSlider(
+                    "Chromatic aberration",
+                    keyPath: \.chromaticAberration,
+                    range: 0...0.02
+                )
+                masterEffectSlider("Vignette", keyPath: \.vignette, range: 0...1)
                 if let error = masterCameraEffects.errorMessage {
                     Text(error)
                         .font(.caption)

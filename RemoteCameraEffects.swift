@@ -6,6 +6,7 @@ import Foundation
 
 struct RemoteCameraEffectsSettings: Equatable {
     var automaticLowLight = true
+    var exposureEV: Float = 0
     var brightness: Float = 0
     var contrast: Float = 1
     var highlights: Float = 0
@@ -82,23 +83,47 @@ final class RemoteCameraEffects {
         func selectLook(_ look: String) {
             var next = RemoteCameraEffectsSettings()
             next.automaticLowLight = settings.automaticLowLight
-            switch look {
-            case "Warm":
-                next.temperature = 0.28
-                next.saturation = 0.08
-            case "Vintage":
+            switch look.uppercased() {
+            case "NATURAL":
+                next.automaticLowLight = true
+                isEnabled = false
+            case "CINEMA":
+                next.automaticLowLight = false
+                next.contrast = 1.08
+                next.highlights = -0.14
+                next.shadows = 0.08
+                next.whites = -0.06
+                next.blacks = -0.03
+                next.saturation = -0.08
+                next.vibrance = 0.1
+                next.vignette = 0.08
+            case "WARM":
+                next.automaticLowLight = false
+                next.contrast = 1.04
+                next.highlights = -0.1
+                next.shadows = 0.06
+                next.temperature = 0.12
+                next.tint = 0.02
+                next.saturation = -0.04
+                next.vibrance = 0.1
+                next.vignette = 0.05
+            case "VINTAGE":
                 next.temperature = 0.22
                 next.contrast = 0.9
                 next.saturation = -0.3
                 next.vignette = 0.35
                 next.filmGrain = 0.12
-            case "Monochrome":
+            case "MONO", "MONOCHROME":
+                next.automaticLowLight = false
+                next.contrast = 1.12
+                next.highlights = -0.12
+                next.shadows = 0.08
                 next.monochrome = true
             default:
-                isEnabled = false
+                return
             }
             settings = next
-            if look != "Natural" {
+            if look.uppercased() != "NATURAL" {
                 isEnabled = true
             }
         }
@@ -197,6 +222,11 @@ final class RemoteCameraEffects {
         settingsLock.unlock()
         var image = input
 
+        if settings.exposureEV != 0 {
+            image = image.applyingFilter("CIExposureAdjust", parameters: [
+                kCIInputEVKey: settings.exposureEV
+            ])
+        }
         if smoothedExposureEV > 0.005 {
             image = image.applyingFilter("CIExposureAdjust", parameters: [
                 kCIInputEVKey: smoothedExposureEV
