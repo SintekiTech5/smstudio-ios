@@ -59,6 +59,7 @@ targets:
         PRODUCT_NAME: SMStudio
         INFOPLIST_FILE: ../Info.plist
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: ../RemoteCameraNode-Bridging-Header.h
         HEADER_SEARCH_PATHS:
