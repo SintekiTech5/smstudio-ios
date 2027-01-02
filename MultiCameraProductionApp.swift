@@ -1506,6 +1506,10 @@ private struct IOSHubRoleView: View {
 
     var body: some View {
         AnyView(dashboardContent)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
+            .ignoresSafeArea(.all)
+            .statusBarHidden()
     }
 
     private var dashboardContent: some View {
