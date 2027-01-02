@@ -161,6 +161,10 @@ final class StudioAccountManager: ObservableObject {
         restoreSession()
     }
 
+    func reportError(_ message: String) {
+        errorMessage = message
+    }
+
     func login(email: String, password: String) {
         requestGeneration &+= 1
         let generation = requestGeneration
