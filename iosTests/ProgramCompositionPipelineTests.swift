@@ -28,10 +28,9 @@ final class ProgramCompositionPipelineTests: XCTestCase {
         let first = UUID()
         let second = UUID()
 
-        remoteManager.connectionOpened(first)
-        remoteManager.connectionOpened(second)
         let initial = expectation(description: "remote sources initialized")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        remoteManager.connectionOpened(first)
+        remoteManager.connectionOpened(second) {
             initial.fulfill()
         }
         wait(for: [initial], timeout: 1)
@@ -49,18 +48,16 @@ final class ProgramCompositionPipelineTests: XCTestCase {
         let first = UUID()
         let second = UUID()
 
-        manager.connectionOpened(first)
-        manager.connectionOpened(second)
         let initialized = expectation(description: "sources initialized")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        manager.connectionOpened(first)
+        manager.connectionOpened(second) {
             initialized.fulfill()
         }
         wait(for: [initialized], timeout: 1)
 
         pipeline.select(.remote(first))
-        manager.connectionClosed(first)
         let disconnected = expectation(description: "source disconnected")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        manager.connectionClosed(first) {
             pipeline.fallbackAfterRemoteDisconnection(manager.sources)
             disconnected.fulfill()
         }

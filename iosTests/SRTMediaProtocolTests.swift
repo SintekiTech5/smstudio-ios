@@ -80,10 +80,9 @@ final class SRTMediaProtocolTests: XCTestCase {
         let first = UUID()
         let second = UUID()
 
-        manager.connectionOpened(first)
-        manager.connectionOpened(second)
         let openedExpectation = expectation(description: "sources open")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        manager.connectionOpened(first)
+        manager.connectionOpened(second) {
             openedExpectation.fulfill()
         }
         wait(for: [openedExpectation], timeout: 1)
@@ -91,8 +90,7 @@ final class SRTMediaProtocolTests: XCTestCase {
         XCTAssertEqual(manager.sources.count, 2)
         XCTAssertEqual(manager.selectedSourceID, first)
         let fallbackExpectation = expectation(description: "selected source falls back")
-        manager.connectionClosed(first)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        manager.connectionClosed(first) {
             XCTAssertEqual(manager.selectedSourceID, second)
             fallbackExpectation.fulfill()
         }
