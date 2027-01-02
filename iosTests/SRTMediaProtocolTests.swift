@@ -82,21 +82,12 @@ final class SRTMediaProtocolTests: XCTestCase {
 
         manager.connectionOpened(first)
         manager.connectionOpened(second)
-        let openedExpectation = expectation(description: "sources open")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            openedExpectation.fulfill()
-        }
-        wait(for: [openedExpectation], timeout: 1)
 
         XCTAssertEqual(manager.sources.count, 2)
         XCTAssertEqual(manager.selectedSourceID, first)
-        let fallbackExpectation = expectation(description: "selected source falls back")
         manager.connectionClosed(first)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            XCTAssertEqual(manager.selectedSourceID, second)
-            fallbackExpectation.fulfill()
-        }
-        wait(for: [fallbackExpectation], timeout: 1)
+        XCTAssertEqual(manager.sources.count, 1)
+        XCTAssertEqual(manager.selectedSourceID, second)
     }
 
     private func makeFragment(sequence: UInt32, index: UInt16, count: UInt16, total: Int, bytes: Data) -> Data {
