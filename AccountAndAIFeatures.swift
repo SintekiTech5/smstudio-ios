@@ -367,6 +367,10 @@ final class StudioAccountManager: ObservableObject {
         errorMessage = message
     }
 
+    func setErrorMessage(_ message: String?) {
+        errorMessage = message
+    }
+
     func submitFeedback(category: String, email: String, message: String) {
         Task {
             do {
