@@ -163,7 +163,7 @@ final class RemoteCameraSourceManager: ObservableObject {
         signalMonitor?.cancel()
     }
 
-    func connectionOpened(_ id: UUID, completion: (@escaping () -> Void)? = nil) {
+    func connectionOpened(_ id: UUID, completion: (() -> Void)? = nil) {
         stateQueue.async { [weak self] in
             guard let self else { return }
             let session = RemoteCameraSession(id: id)
@@ -180,7 +180,7 @@ final class RemoteCameraSourceManager: ObservableObject {
         }
     }
 
-    func connectionClosed(_ id: UUID, completion: (@escaping () -> Void)? = nil) {
+    func connectionClosed(_ id: UUID, completion: (() -> Void)? = nil) {
         stateQueue.async { [weak self] in
             guard let self, let session = self.sessions.removeValue(forKey: id) else {
                 DispatchQueue.main.async {
