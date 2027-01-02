@@ -108,12 +108,16 @@ struct ProgramOutputPreviewRepresentable: UIViewRepresentable {
     var videoGravity: AVLayerVideoGravity = .resizeAspect
 
     func makeUIView(context: Context) -> ProgramOutputPreviewView {
-        previewView.displayLayer.videoGravity = videoGravity
+        if previewView.displayLayer.videoGravity != videoGravity {
+            previewView.displayLayer.videoGravity = videoGravity
+        }
         return previewView
     }
 
     func updateUIView(_ uiView: ProgramOutputPreviewView, context: Context) {
-        uiView.displayLayer.videoGravity = videoGravity
+        if uiView.displayLayer.videoGravity != videoGravity {
+            uiView.displayLayer.videoGravity = videoGravity
+        }
     }
 }
 

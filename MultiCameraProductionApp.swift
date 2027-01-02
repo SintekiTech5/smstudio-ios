@@ -1243,6 +1243,24 @@ private enum MasterConsolePanel: String, Identifiable {
     }
 }
 
+private struct ProductionOverlayGroupBoxStyle: GroupBoxStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            configuration.label
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(StudioLaunchPalette.text)
+            configuration.content
+        }
+        .padding(10)
+        .background(Color.black.opacity(0.48))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(StudioLaunchPalette.border.opacity(0.65), lineWidth: 1)
+        )
+    }
+}
+
 private struct IOSHubRoleView: View {
     private static let eqBandLabels = [
         "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz",
@@ -1254,6 +1272,7 @@ private struct IOSHubRoleView: View {
     @State private var playbackItem: MasterMediaItem?
     @State private var mediaItemToRename: MasterMediaItem?
     @State private var activeConsolePanel: MasterConsolePanel?
+    @State private var consoleChromeVisible = true
     @State private var performanceVisible = false
     @ObservedObject private var cameraManager: RemoteCameraSourceManager
     @ObservedObject private var localCamera: LocalCameraCapture
@@ -1526,14 +1545,44 @@ private struct IOSHubRoleView: View {
                 let consoleWidth = isPortrait ? geometry.size.height : geometry.size.width
                 let consoleHeight = isPortrait ? geometry.size.width : geometry.size.height
 
-                productionConsole
-                    .frame(width: consoleWidth, height: consoleHeight)
-                    .rotationEffect(.degrees(isPortrait ? 90 : 0))
-                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                ZStack {
+                    productionPreview
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                    productionConsole
+                        .frame(width: consoleWidth, height: consoleHeight)
+                        .rotationEffect(.degrees(isPortrait ? 90 : 0))
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .background(Color.black)
+                .clipped()
             }
             .background(StudioLaunchPalette.background)
             .ignoresSafeArea()
             .preferredColorScheme(.dark)
+    }
+
+    private var productionPreview: some View {
+        Group {
+            if hub.pairingCode == nil {
+                LocalCameraPreviewRepresentable(
+                    previewView: localCamera.standbyPreviewView
+                )
+            } else {
+                ProgramOutputPreviewRepresentable(
+                    previewView: compositionPipeline.outputPreviewView,
+                    videoGravity: .resizeAspectFill
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .clipped()
+        .onTapGesture(count: 2) {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                consoleChromeVisible.toggle()
+            }
+        }
     }
 
     private var productionConsole: some View {
@@ -1544,32 +1593,18 @@ private struct IOSHubRoleView: View {
                 let audioStatusBottom: CGFloat = compositionPipeline.programTransitionEnabled
                     ? 272
                     : 204
-                ZStack {
-                    Group {
-                        if hub.pairingCode == nil {
-                            LocalCameraPreviewRepresentable(
-                                previewView: localCamera.standbyPreviewView
-                            )
-                        } else {
-                            ProgramOutputPreviewRepresentable(
-                                previewView: compositionPipeline.outputPreviewView,
-                                videoGravity: .resizeAspectFill
-                            )
+                if consoleChromeVisible {
+                  ZStack {
+                        if localCamera.status == .failed {
+                            Text(localCamera.errorMessage ?? "CAMERA UNAVAILABLE")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(9)
+                                .background(Color.black.opacity(0.75))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .allowsHitTesting(false)
                         }
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .background(Color.black)
-
-                    if localCamera.status == .failed {
-                        Text(localCamera.errorMessage ?? "CAMERA UNAVAILABLE")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(9)
-                            .background(Color.black.opacity(0.75))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .allowsHitTesting(false)
-                    }
 
         VStack {
           consoleTopBar
@@ -1592,9 +1627,12 @@ private struct IOSHubRoleView: View {
           .padding(.bottom, 8)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
 
-        HStack(spacing: 0) {
-          Spacer(minLength: 0)
-          consoleMasterPanel
+        Group {
+          if let activeConsolePanel {
+            consoleOverlayPanel(for: activeConsolePanel)
+          } else {
+            consoleMasterPanel
+          }
         }
         .padding(.top, 58)
         .padding(.trailing, 16)
@@ -1635,8 +1673,9 @@ private struct IOSHubRoleView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
       }
-      .background(StudioLaunchPalette.background)
       .clipped()
+      .transition(.opacity)
+                }
     }
   }
 
@@ -1705,9 +1744,12 @@ private struct IOSHubRoleView: View {
         maxWidth: isProductionActive ? .infinity : 246,
         alignment: .leading
       )
-      .background(Color(red: 0.133, green: 0.153, blue: 0.169).opacity(0.9))
+      .background(Color(red: 0.133, green: 0.153, blue: 0.169).opacity(0.82))
       .clipShape(RoundedRectangle(cornerRadius: 10))
-      .overlay(RoundedRectangle(cornerRadius: 10).stroke(StudioLaunchPalette.border))
+      .overlay(
+        RoundedRectangle(cornerRadius: 10)
+          .stroke(StudioLaunchPalette.border.opacity(0.85))
+      )
 
       if isProductionActive {
         consoleActionButton("STOP", fill: Color.red, border: .red, height: 36) {
@@ -1735,7 +1777,9 @@ private struct IOSHubRoleView: View {
 
       consoleActionButton(
         performanceVisible ? "PERF ON" : "PERF",
-        fill: performanceVisible ? StudioLaunchPalette.blue : StudioLaunchPalette.panel,
+        fill: performanceVisible
+          ? StudioLaunchPalette.blue
+          : StudioLaunchPalette.panel.opacity(0.82),
         height: 36
       ) {
         performanceVisible.toggle()
@@ -1744,7 +1788,7 @@ private struct IOSHubRoleView: View {
 
       consoleActionButton(
         "GO LIVE",
-        fill: StudioLaunchPalette.panel,
+        fill: StudioLaunchPalette.panel.opacity(0.82),
         height: 36
       ) {
         activeConsolePanel = .publishing
@@ -1777,11 +1821,11 @@ private struct IOSHubRoleView: View {
           .foregroundColor(StudioLaunchPalette.text)
           .frame(maxWidth: .infinity)
           .padding(.vertical, 10)
-          .background(Color(red: 0.063, green: 0.063, blue: 0.063))
+          .background(Color(red: 0.063, green: 0.063, blue: 0.063).opacity(0.76))
           .clipShape(RoundedRectangle(cornerRadius: 8))
           .overlay(
             RoundedRectangle(cornerRadius: 8)
-              .stroke(Color(red: 0.204, green: 0.204, blue: 0.204))
+              .stroke(Color(red: 0.204, green: 0.204, blue: 0.204).opacity(0.82))
           )
           .accessibilityLabel(
             hub.pairingCode.map { "Pairing code \($0)" }
@@ -1808,7 +1852,10 @@ private struct IOSHubRoleView: View {
           .font(.system(size: 9, weight: .bold))
           .foregroundColor(StudioLaunchPalette.text)
           .frame(width: 56, height: 34)
-          .background(bibleSpeechEnabled ? StudioLaunchPalette.blue : StudioLaunchPalette.panel)
+          .background(
+            (bibleSpeechEnabled ? StudioLaunchPalette.blue : StudioLaunchPalette.panel)
+              .opacity(0.86)
+          )
           .clipShape(RoundedRectangle(cornerRadius: 8))
           .overlay(
             RoundedRectangle(cornerRadius: 8)
@@ -1866,11 +1913,14 @@ private struct IOSHubRoleView: View {
       .padding(8)
     }
     .frame(width: 198)
-    .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
+    .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.82))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
       RoundedRectangle(cornerRadius: 14)
-        .stroke(Color(red: 0.224, green: 0.224, blue: 0.224), lineWidth: 1)
+        .stroke(
+          Color(red: 0.224, green: 0.224, blue: 0.224).opacity(0.82),
+          lineWidth: 1
+        )
     )
   }
 
@@ -1890,7 +1940,7 @@ private struct IOSHubRoleView: View {
           cameraAutopilot.mode == .interval ? "AUTO CAM ON" : "AUTO CAM OFF",
           fill: cameraAutopilot.mode == .interval
             ? StudioLaunchPalette.blue
-            : StudioLaunchPalette.panel
+            : StudioLaunchPalette.panel.opacity(0.82)
         ) {
           cameraAutopilot.setMode(
             cameraAutopilot.mode == .off ? .interval : .off
@@ -1908,7 +1958,7 @@ private struct IOSHubRoleView: View {
             .font(.system(size: 9, weight: .semibold))
             .foregroundColor(StudioLaunchPalette.text)
             .frame(width: 48, height: 30)
-            .background(StudioLaunchPalette.panel)
+            .background(StudioLaunchPalette.panel.opacity(0.82))
             .clipShape(RoundedRectangle(cornerRadius: 7))
             .overlay(
               RoundedRectangle(cornerRadius: 7)
@@ -1919,11 +1969,14 @@ private struct IOSHubRoleView: View {
     }
     .padding(6)
     .frame(width: 198, height: 68)
-    .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
+    .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.82))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
       RoundedRectangle(cornerRadius: 14)
-        .stroke(Color(red: 0.224, green: 0.224, blue: 0.224), lineWidth: 1)
+        .stroke(
+          Color(red: 0.224, green: 0.224, blue: 0.224).opacity(0.82),
+          lineWidth: 1
+        )
     )
   }
 
@@ -1990,7 +2043,7 @@ private struct IOSHubRoleView: View {
                 status: "ROT 0° • UNAVAILABLE",
                 selected: false,
                 preview: ZStack {
-                  Color.black
+                  Color.black.opacity(0.58)
                   Text("NO SIGNAL")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundColor(StudioLaunchPalette.muted)
@@ -2073,6 +2126,12 @@ private struct IOSHubRoleView: View {
     }
     .padding(.horizontal, 2)
     .frame(height: compositionPipeline.programTransitionEnabled ? 108 : 34)
+    .background(Color.black.opacity(0.52))
+    .clipShape(RoundedRectangle(cornerRadius: 10))
+    .overlay(
+      RoundedRectangle(cornerRadius: 10)
+        .stroke(StudioLaunchPalette.border.opacity(0.65), lineWidth: 1)
+    )
   }
 
   private var consoleAudioStatus: some View {
@@ -2110,7 +2169,7 @@ private struct IOSHubRoleView: View {
     .font(.system(size: 9))
     .foregroundColor(StudioLaunchPalette.muted)
     .padding(10)
-    .background(Color.black.opacity(0.92))
+    .background(Color.black.opacity(0.82))
     .clipShape(RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
@@ -2214,8 +2273,8 @@ private struct IOSHubRoleView: View {
 
   private func consoleActionButton(
     _ title: String,
-    fill: Color = StudioLaunchPalette.panel,
-    border: Color = StudioLaunchPalette.border,
+    fill: Color = StudioLaunchPalette.panel.opacity(0.82),
+    border: Color = StudioLaunchPalette.border.opacity(0.82),
     textColor: Color = StudioLaunchPalette.text,
     height: CGFloat = 36,
     action: @escaping () -> Void
@@ -2256,11 +2315,14 @@ private struct IOSHubRoleView: View {
       .foregroundColor(StudioLaunchPalette.text)
       .padding(.horizontal, 6)
       .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-      .background(Color(red: 0.153, green: 0.153, blue: 0.153))
+      .background(Color(red: 0.153, green: 0.153, blue: 0.153).opacity(0.82))
       .clipShape(RoundedRectangle(cornerRadius: 7))
       .overlay(
         RoundedRectangle(cornerRadius: 7)
-          .stroke(Color(red: 0.282, green: 0.282, blue: 0.282), lineWidth: 1)
+          .stroke(
+            Color(red: 0.282, green: 0.282, blue: 0.282).opacity(0.82),
+            lineWidth: 1
+          )
       )
     }
     .buttonStyle(.plain)
@@ -2298,8 +2360,8 @@ private struct IOSHubRoleView: View {
       .frame(width: width, height: 100)
       .background(
         selected
-          ? Color(red: 0.090, green: 0.176, blue: 0.314)
-          : Color(red: 0.035, green: 0.047, blue: 0.071)
+          ? Color(red: 0.090, green: 0.176, blue: 0.314).opacity(0.82)
+          : Color(red: 0.035, green: 0.047, blue: 0.071).opacity(0.78)
       )
       .clipShape(RoundedRectangle(cornerRadius: 12))
       .overlay(
@@ -2313,22 +2375,43 @@ private struct IOSHubRoleView: View {
     .buttonStyle(.plain)
   }
 
-  private func consoleSheetContent(for panel: MasterConsolePanel) -> some View {
-    NavigationView {
-      ScrollView {
-        consolePanelContents(panel)
-          .padding(16)
-      }
-      .background(StudioLaunchPalette.background.ignoresSafeArea())
-      .navigationTitle(panel.title)
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { activeConsolePanel = nil }
+  private func consoleOverlayPanel(for panel: MasterConsolePanel) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 6) {
+          Text(panel.title.uppercased())
+            .font(.system(size: 9, weight: .bold))
+            .foregroundColor(StudioLaunchPalette.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+          Spacer(minLength: 0)
+          Button("DONE") {
+            activeConsolePanel = nil
+          }
+          .font(.system(size: 8, weight: .bold))
+          .foregroundColor(StudioLaunchPalette.text)
+          .padding(.horizontal, 8)
+          .frame(height: 28)
+          .background(StudioLaunchPalette.panel.opacity(0.82))
+          .clipShape(RoundedRectangle(cornerRadius: 7))
+          .overlay(
+            RoundedRectangle(cornerRadius: 7)
+              .stroke(StudioLaunchPalette.border.opacity(0.82), lineWidth: 1)
+          )
+          .buttonStyle(.plain)
         }
+        consolePanelContents(panel)
+          .groupBoxStyle(ProductionOverlayGroupBoxStyle())
       }
+      .padding(8)
     }
-    .preferredColorScheme(.dark)
+    .frame(width: 198)
+    .background(Color.black.opacity(0.78))
+    .clipShape(RoundedRectangle(cornerRadius: 14))
+    .overlay(
+      RoundedRectangle(cornerRadius: 14)
+        .stroke(StudioLaunchPalette.border.opacity(0.82), lineWidth: 1)
+    )
   }
 
   private func dashboardLifecycle<V: View>(_ view: V) -> some View {
@@ -2540,9 +2623,6 @@ private struct IOSHubRoleView: View {
                 } onCancel: {
                     mediaItemToRename = nil
                 }
-            }
-            .sheet(item: $activeConsolePanel) { panel in
-                consoleSheetContent(for: panel)
             }
     }
 
