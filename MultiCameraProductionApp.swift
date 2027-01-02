@@ -1824,6 +1824,7 @@ private struct IOSHubRoleView: View {
           hub.start()
         }
         .frame(maxWidth: .infinity)
+        .layoutPriority(1)
         .disabled(hub.status == .stopping)
       }
 
@@ -1861,6 +1862,7 @@ private struct IOSHubRoleView: View {
         .frame(maxWidth: .infinity)
       }
     }
+    .padding(.horizontal, 12)
     .frame(height: 40)
   }
 
