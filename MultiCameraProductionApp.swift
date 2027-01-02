@@ -9,13 +9,35 @@ import LinkPresentation
 struct MultiCameraProductionApp: App {
     var body: some Scene {
         WindowGroup {
-            ProductionLauncherView()
+            IOSApplicationRootView()
+        }
+    }
+}
+
+private struct IOSApplicationRootView: View {
+    @State private var showingMasterProduction = false
+
+    var body: some View {
+        ProductionLauncherView {
+            showingMasterProduction = true
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(StudioLaunchPalette.background.ignoresSafeArea())
+        .fullScreenCover(isPresented: $showingMasterProduction) {
+            IOSHubRoleView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+                .ignoresSafeArea()
         }
     }
 }
 
 private struct ProductionLauncherView: View {
-    @State private var showingMasterProduction = false
+    private let onStartMasterProduction: () -> Void
+
+    init(onStartMasterProduction: @escaping () -> Void) {
+        self.onStartMasterProduction = onStartMasterProduction
+    }
 
     var body: some View {
         NavigationView {
@@ -82,7 +104,7 @@ private struct ProductionLauncherView: View {
                             fill: StudioLaunchPalette.blue,
                             border: StudioLaunchPalette.blue
                         ) {
-                            showingMasterProduction = true
+                            onStartMasterProduction()
                         }
                         launchLink(
                             title: "Remote Camera",
@@ -124,9 +146,6 @@ private struct ProductionLauncherView: View {
         .navigationViewStyle(.stack)
         .statusBarHidden()
         .preferredColorScheme(.dark)
-        .fullScreenCover(isPresented: $showingMasterProduction) {
-            IOSHubRoleView()
-        }
     }
 
     private func launchLink<Destination: View>(
