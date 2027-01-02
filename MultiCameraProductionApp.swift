@@ -1736,11 +1736,14 @@ private struct IOSHubRoleView: View {
     let isProductionActive = hub.pairingCode != nil
     return HStack(spacing: 6) {
       HStack(spacing: 5) {
-        Circle()
-          .fill(isProductionActive ? Color.green : Color.white)
-          .frame(width: 6, height: 6)
-        Text(isProductionActive ? "ACTIVE" : "STANDBY")
-          .font(.system(size: 9, weight: .bold))
+        HStack(spacing: 5) {
+          Circle()
+            .fill(isProductionActive ? Color.green : Color.white)
+            .frame(width: 6, height: 6)
+          Text(isProductionActive ? "ACTIVE" : "STANDBY")
+            .font(.system(size: 9, weight: .bold))
+        }
+        .padding(.leading, 6)
         Text("|")
           .foregroundColor(StudioLaunchPalette.muted)
         Text(selectedProgramCameraTitle)
@@ -1785,7 +1788,7 @@ private struct IOSHubRoleView: View {
         }
 
         Spacer(minLength: 0)
-        consoleActionButton("CLIPS", height: 36) {
+        consoleActionButton("CLIPS", height: 30) {
           activeConsolePanel = .clips
         }
       }
@@ -1815,6 +1818,7 @@ private struct IOSHubRoleView: View {
           "START PRODUCTION",
           fill: StudioLaunchPalette.blue,
           border: StudioLaunchPalette.blue,
+          fillsWidth: true,
           height: 36
         ) {
           hub.start()
@@ -1823,36 +1827,38 @@ private struct IOSHubRoleView: View {
         .disabled(hub.status == .stopping)
       }
 
-      consoleActionButton("FX", height: 36) {
+      consoleActionButton("FX", fillsWidth: true, height: 36) {
         activeConsolePanel = .effects
       }
-      .frame(width: 54)
+      .frame(maxWidth: .infinity)
 
       consoleActionButton(
         performanceVisible ? "PERF ON" : "PERF",
         fill: performanceVisible
           ? StudioLaunchPalette.blue
           : StudioLaunchPalette.panel.opacity(0.82),
+        fillsWidth: true,
         height: 36
       ) {
         performanceVisible.toggle()
       }
-      .frame(width: 62)
+      .frame(maxWidth: .infinity)
 
       consoleActionButton(
         "GO LIVE",
         fill: StudioLaunchPalette.panel.opacity(0.82),
+        fillsWidth: true,
         height: 36
       ) {
         activeConsolePanel = .publishing
       }
-      .frame(width: 88)
+      .frame(maxWidth: .infinity)
 
       if !isProductionActive {
-        consoleActionButton("EXIT", height: 36) {
+        consoleActionButton("EXIT", fillsWidth: true, height: 36) {
           dismiss()
         }
-        .frame(width: 56)
+        .frame(maxWidth: .infinity)
       }
     }
     .frame(height: 40)
