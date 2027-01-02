@@ -164,6 +164,20 @@ final class RemoteCameraSourceManager: ObservableObject {
     }
 
     func connectionOpened(_ id: UUID) {
+        if Thread.isMainThread {
+            let session = RemoteCameraSession(id: id)
+            stateQueue.sync {
+                self.sessions[id] = session
+            }
+            session.source.connectedAt = Date()
+            sources.append(session.source)
+            errorMessage = nil
+            if selectedSourceID == nil {
+                selectedSourceID = session.source.id
+            }
+            return
+        }
+
         stateQueue.async { [weak self] in
             guard let self else { return }
             let session = RemoteCameraSession(id: id)
@@ -180,6 +194,23 @@ final class RemoteCameraSourceManager: ObservableObject {
     }
 
     func connectionClosed(_ id: UUID) {
+        if Thread.isMainThread {
+            var closedSession: RemoteCameraSession?
+            stateQueue.sync {
+                closedSession = self.sessions.removeValue(forKey: id)
+            }
+            guard let session = closedSession else { return }
+            session.decoder.stop()
+            sources.removeAll { $0.id == id }
+            session.source.status = .disconnected
+            session.source.previewView.reset()
+            onRemoteAudioRemoved?(id)
+            if selectedSourceID == id {
+                selectedSourceID = sources.first?.id
+            }
+            return
+        }
+
         stateQueue.async { [weak self] in
             guard let self, let session = self.sessions.removeValue(forKey: id) else { return }
             session.decoder.stop()
