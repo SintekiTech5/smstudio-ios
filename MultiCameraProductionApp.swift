@@ -1538,6 +1538,12 @@ private struct IOSHubRoleView: View {
 
     private var productionConsole: some View {
             GeometryReader { geometry in
+                let cameraStripBottom: CGFloat = compositionPipeline.programTransitionEnabled
+                    ? 124
+                    : 56
+                let audioStatusBottom: CGFloat = compositionPipeline.programTransitionEnabled
+                    ? 272
+                    : 204
                 ZStack {
                     Group {
                         if hub.pairingCode == nil {
@@ -1569,52 +1575,53 @@ private struct IOSHubRoleView: View {
           consoleTopBar
           Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.leading, geometry.size.width * 0.055)
-        .padding(.trailing, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 10)
         .padding(.top, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
         consoleCameraStrip
+          .padding(.leading, 4)
+          .padding(.trailing, 218)
+          .padding(.bottom, cameraStripBottom)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-          .padding(.leading, 46)
-          .padding(.bottom, 150)
 
         consoleTransitionPanel
+          .padding(.leading, 4)
+          .padding(.trailing, 218)
+          .padding(.bottom, 8)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-          .padding(.leading, 46)
-          .padding(.trailing, 248)
-          .padding(.bottom, 16)
 
         HStack(spacing: 0) {
           Spacer(minLength: 0)
           consoleMasterPanel
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .padding(.top, 62)
+        .padding(.top, 58)
         .padding(.trailing, 16)
-        .padding(.bottom, 96)
+        .padding(.bottom, 86)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
 
         VStack {
           Spacer(minLength: 0)
           consoleQuickControls
             .padding(.bottom, 8)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .padding(.trailing, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
 
         if performanceVisible {
           consolePerformancePanel
-            .frame(maxWidth: 300, alignment: .leading)
+            .frame(width: max(0, geometry.size.width - 228), height: 210, alignment: .topLeading)
+            .padding(.top, 46)
+            .padding(.leading, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.top, 62)
-            .padding(.leading, 12)
             .allowsHitTesting(false)
         }
 
         consoleAudioStatus
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-          .padding(.leading, 50)
-          .padding(.top, 72)
+          .padding(.leading, 6)
+          .padding(.bottom, audioStatusBottom)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
 
         if let error = hub.errorMessage {
           Text(error)
@@ -1623,9 +1630,9 @@ private struct IOSHubRoleView: View {
             .padding(8)
             .background(Color.red.opacity(0.9))
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.top, 58)
+            .padding(.leading, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.top, 62)
-            .padding(.leading, 12)
         }
       }
       .background(StudioLaunchPalette.background)
@@ -1656,14 +1663,14 @@ private struct IOSHubRoleView: View {
               .foregroundColor(.red)
             consoleActionButton(
               mediaCaptureManager.recordingStatus == .paused ? "RESUME" : "PAUSE",
-              height: 42
+              height: 36
             ) {
               mediaCaptureManager.setRecordingPaused(
                 mediaCaptureManager.recordingStatus != .paused
               )
             }
           } else {
-            consoleActionButton("REC", height: 42) {
+            consoleActionButton("REC", height: 36) {
               mediaCaptureManager.startRecording()
             }
             .disabled(mediaCaptureManager.recordingStatus == .finalizing)
@@ -1672,7 +1679,7 @@ private struct IOSHubRoleView: View {
           consoleActionButton(
             mediaCaptureManager.isClipRecording ? "STOP CLIP" : "START CLIP",
             fill: Color(red: 0.62, green: 0.10, blue: 0.13),
-            height: 42
+            height: 36
           ) {
             if mediaCaptureManager.isClipRecording
               || mediaCaptureManager.clipStatus == .initializing
@@ -1686,24 +1693,24 @@ private struct IOSHubRoleView: View {
         }
 
         Spacer(minLength: 0)
-        consoleActionButton("CLIPS", height: 42) {
+        consoleActionButton("CLIPS", height: 36) {
           activeConsolePanel = .clips
         }
       }
       .foregroundColor(StudioLaunchPalette.text)
       .padding(.horizontal, 8)
-      .frame(height: 42)
+      .frame(height: 36)
       .frame(
         minWidth: isProductionActive ? 0 : 246,
         maxWidth: isProductionActive ? .infinity : 246,
         alignment: .leading
       )
-      .background(Color.black.opacity(0.9))
+      .background(Color(red: 0.133, green: 0.153, blue: 0.169).opacity(0.9))
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .overlay(RoundedRectangle(cornerRadius: 10).stroke(StudioLaunchPalette.border))
 
       if isProductionActive {
-        consoleActionButton("STOP", fill: Color.red, border: .red, height: 42) {
+        consoleActionButton("STOP", fill: Color.red, border: .red, height: 36) {
           hub.stop()
         }
         .frame(width: 80)
@@ -1713,7 +1720,7 @@ private struct IOSHubRoleView: View {
           "START PRODUCTION",
           fill: StudioLaunchPalette.blue,
           border: StudioLaunchPalette.blue,
-          height: 42
+          height: 36
         ) {
           hub.start()
         }
@@ -1721,7 +1728,7 @@ private struct IOSHubRoleView: View {
         .disabled(hub.status == .stopping)
       }
 
-      consoleActionButton("FX", height: 42) {
+      consoleActionButton("FX", height: 36) {
         activeConsolePanel = .effects
       }
       .frame(width: 54)
@@ -1729,7 +1736,7 @@ private struct IOSHubRoleView: View {
       consoleActionButton(
         performanceVisible ? "PERF ON" : "PERF",
         fill: performanceVisible ? StudioLaunchPalette.blue : StudioLaunchPalette.panel,
-        height: 42
+        height: 36
       ) {
         performanceVisible.toggle()
       }
@@ -1738,20 +1745,20 @@ private struct IOSHubRoleView: View {
       consoleActionButton(
         "GO LIVE",
         fill: StudioLaunchPalette.panel,
-        height: 42
+        height: 36
       ) {
         activeConsolePanel = .publishing
       }
       .frame(width: 88)
 
       if !isProductionActive {
-        consoleActionButton("EXIT", height: 42) {
+        consoleActionButton("EXIT", height: 36) {
           dismiss()
         }
         .frame(width: 56)
       }
     }
-    .frame(height: 42)
+    .frame(height: 40)
   }
 
   private var consoleMasterPanel: some View {
@@ -1858,7 +1865,7 @@ private struct IOSHubRoleView: View {
       }
       .padding(8)
     }
-    .frame(width: 230)
+    .frame(width: 198)
     .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
@@ -1911,7 +1918,7 @@ private struct IOSHubRoleView: View {
       }
     }
     .padding(6)
-    .frame(width: 230, height: 76)
+    .frame(width: 198, height: 68)
     .background(Color(red: 0.039, green: 0.039, blue: 0.039).opacity(0.95))
     .clipShape(RoundedRectangle(cornerRadius: 14))
     .overlay(
@@ -1921,19 +1928,20 @@ private struct IOSHubRoleView: View {
   }
 
   private var consoleCameraStrip: some View {
-    let activeCameraCount = min(
-      5,
-      cameraManager.sources.count + (localCamera.status == .running ? 1 : 0)
-    )
+    let activeCameraCount = min(5, cameraManager.sources.count + 1)
     return HStack(spacing: 8) {
       Text("\(activeCameraCount)/5 CAMERAS")
         .font(.system(size: 9, weight: .bold))
         .multilineTextAlignment(.center)
         .foregroundColor(StudioLaunchPalette.text)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .frame(height: 28)
-        .background(Color.black.opacity(0.85))
-        .clipShape(Capsule())
+        .background(Color(red: 0.106, green: 0.118, blue: 0.125).opacity(0.855))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+          RoundedRectangle(cornerRadius: 8)
+            .stroke(StudioLaunchPalette.border, lineWidth: 1)
+        )
 
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
@@ -1943,7 +1951,7 @@ private struct IOSHubRoleView: View {
               ? "• ACTIVE"
               : localCamera.status.title.uppercased(),
             selected: compositionPipeline.selectedProgramSource == .local,
-            preview: ZStack(alignment: .bottomLeading) {
+            preview: ZStack(alignment: .bottom) {
               LocalCameraPreviewRepresentable(
                 previewView: localCamera.previewView
               )
@@ -1953,8 +1961,10 @@ private struct IOSHubRoleView: View {
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
                 .background(Color.black.opacity(0.65))
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
             },
-            width: 130
+            width: 112
           ) {
             compositionPipeline.select(.local)
           }
@@ -1992,7 +2002,7 @@ private struct IOSHubRoleView: View {
         }
       }
     }
-    .frame(height: 120)
+    .frame(height: 112)
   }
 
   private var consoleTransitionPanel: some View {
@@ -2003,8 +2013,11 @@ private struct IOSHubRoleView: View {
           : "TRANSITIONS OFF · HARD CUT",
         fill: compositionPipeline.programTransitionEnabled
           ? StudioLaunchPalette.blue
-          : StudioLaunchPalette.panel,
-        height: 42
+          : Color.clear,
+        border: compositionPipeline.programTransitionEnabled
+          ? StudioLaunchPalette.blue
+          : Color.white.opacity(0.5),
+        height: 34
       ) {
         compositionPipeline.setProgramTransition(
           enabled: !compositionPipeline.programTransitionEnabled,
@@ -2019,13 +2032,12 @@ private struct IOSHubRoleView: View {
             ForEach(0..<8, id: \.self) { index in
               consoleActionButton(
                 ProgramCompositionPipeline.transitionNames[index],
-                fill: index == compositionPipeline.programTransitionType
-                  ? Color(red: 0.118, green: 0.239, blue: 0.408)
-                  : Color.clear,
-                border: index == compositionPipeline.programTransitionType
-                  ? Color(red: 0.51, green: 0.71, blue: 1)
-                  : Color.white.opacity(0.25),
-                height: 38
+                fill: Color.clear,
+                border: Color.white.opacity(0.5),
+                textColor: index == compositionPipeline.programTransitionType
+                  ? StudioLaunchPalette.cyan
+                  : StudioLaunchPalette.text,
+                height: 34
               ) {
                 compositionPipeline.setProgramTransition(
                   enabled: true,
@@ -2059,10 +2071,8 @@ private struct IOSHubRoleView: View {
         .frame(height: 30)
       }
     }
-    .padding(2)
-    .frame(height: compositionPipeline.programTransitionEnabled ? 120 : 42)
-    .background(Color.black.opacity(0.76))
-    .clipShape(RoundedRectangle(cornerRadius: 10))
+    .padding(.horizontal, 2)
+    .frame(height: compositionPipeline.programTransitionEnabled ? 108 : 34)
   }
 
   private var consoleAudioStatus: some View {
@@ -2074,7 +2084,7 @@ private struct IOSHubRoleView: View {
     .foregroundColor(StudioLaunchPalette.text)
     .padding(.horizontal, 8)
     .padding(.vertical, 6)
-    .background(Color.black.opacity(0.86))
+    .background(Color(red: 0.106, green: 0.118, blue: 0.125).opacity(0.855))
     .clipShape(RoundedRectangle(cornerRadius: 8))
     .overlay(
       RoundedRectangle(cornerRadius: 8)
@@ -2206,6 +2216,7 @@ private struct IOSHubRoleView: View {
     _ title: String,
     fill: Color = StudioLaunchPalette.panel,
     border: Color = StudioLaunchPalette.border,
+    textColor: Color = StudioLaunchPalette.text,
     height: CGFloat = 36,
     action: @escaping () -> Void
   ) -> some View {
@@ -2214,7 +2225,7 @@ private struct IOSHubRoleView: View {
         .font(.system(size: 9, weight: .semibold))
         .lineLimit(1)
         .minimumScaleFactor(0.65)
-        .foregroundColor(StudioLaunchPalette.text)
+        .foregroundColor(textColor)
         .padding(.horizontal, 6)
         .frame(height: height)
         .background(fill)
@@ -2260,36 +2271,42 @@ private struct IOSHubRoleView: View {
     status: String,
     selected: Bool,
     preview: Preview,
-    width: CGFloat = 196,
+    width: CGFloat = 168,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       VStack(spacing: 4) {
         HStack(spacing: 4) {
           Text(title)
-            .font(.system(size: 9, weight: .bold))
+            .font(.system(size: 11, weight: .bold))
             .foregroundColor(StudioLaunchPalette.text)
           Spacer(minLength: 2)
           Text(status.uppercased())
-            .font(.system(size: 7, weight: .medium))
+            .font(.system(size: 9, weight: .medium))
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .foregroundColor(selected ? .white : StudioLaunchPalette.muted)
         }
         preview
-          .frame(width: width - 12, height: 78)
+          .frame(width: width - 20, height: 66)
           .background(Color.black)
-          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .clipShape(RoundedRectangle(cornerRadius: 8))
       }
-      .padding(5)
-      .frame(width: width, height: 116)
-      .background(Color(red: 0.063, green: 0.063, blue: 0.063))
-      .clipShape(RoundedRectangle(cornerRadius: 8))
+      .padding(.horizontal, 10)
+      .padding(.top, 8)
+      .padding(.bottom, 6)
+      .frame(width: width, height: 100)
+      .background(
+        selected
+          ? Color(red: 0.090, green: 0.176, blue: 0.314)
+          : Color(red: 0.035, green: 0.047, blue: 0.071)
+      )
+      .clipShape(RoundedRectangle(cornerRadius: 12))
       .overlay(
-        RoundedRectangle(cornerRadius: 8)
+        RoundedRectangle(cornerRadius: 12)
           .stroke(
             selected ? StudioLaunchPalette.blue : StudioLaunchPalette.border,
-            lineWidth: selected ? 2 : 1
+            lineWidth: 1
           )
       )
     }
