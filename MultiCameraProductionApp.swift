@@ -475,7 +475,7 @@ private struct IOSStudioSettingsView: View {
                             .foregroundColor(StudioLaunchPalette.muted)
                         settingsButton("Open device app settings") {
                             guard let url = URL(string: UIApplication.openSettingsURLString) else {
-                                accountManager.errorMessage = "Unable to open device settings."
+                                accountManager.reportError("Unable to open device settings.")
                                 return
                             }
                             UIApplication.shared.open(url)
@@ -5150,9 +5150,6 @@ private struct RemoteCameraNodeView: View {
                 .stroke(StudioLaunchPalette.border, lineWidth: 1)
         )
         .preferredColorScheme(.dark)
-        .sheet(item: $editingGraphicsTemplate) { template in
-          GraphicsTemplateEditorView(template: template, manager: graphicsManager)
-        }
     }
 
     @ViewBuilder
